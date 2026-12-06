@@ -9,7 +9,7 @@ assert.equal(parseContractText(source('João Nome da Silva', 'Recreação Infant
 for (const service of ['Visita Noite de Natal', 'Visita Noite de Natal com Papai Noel', 'Visita Noite de Natal Papai Noel e Duende', 'VISITA NOITE DE NATAL', 'Visita Noite-de-Natal']) {
   const fields = parseContractText(source('Nome: Maria', service)).extracted;
   assert.equal(fields.horario_fim, '20:50', service);
-  assert.equal(fields.horario_chegada, 'Não informado');
+  assert.equal(fields.horario_chegada, '20:10');
 }
 for (const service of ['Papai Noel', 'Papai Noel com Duende', 'Chegada do Papai Noel', 'Recreação de Natal', 'Vídeo do Papai Noel', 'Recreação Infantil', 'Evento de Natal com Papai Noel']) {
   assert.equal(parseContractText(source('Nome: Maria', service)).extracted.horario_fim, 'Não informado', service);

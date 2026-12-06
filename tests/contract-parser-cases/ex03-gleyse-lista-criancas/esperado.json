@@ -4,7 +4,7 @@
   "data_evento": "03/05/2026",
   "horario_inicio": "14:00",
   "horario_fim": null,
-  "horario_chegada": null,
+  "horario_chegada": "13:40",
   "qtd_criancas": "15",
   "faixa_etaria": "2 a 10 anos",
   "aniversariante": "Pedro",

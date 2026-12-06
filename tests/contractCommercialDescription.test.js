@@ -15,13 +15,13 @@ test('commercial fixture preserves every field', () => {
   }
 });
 
-test('all requested hour spellings produce only the stated start', () => {
+test('all requested hour spellings preserve start and official arrival without inferring end', () => {
   for (const [token, start] of [['14h', '14:00'], ['14hs', '14:00'], ['14HS', '14:00'], ['14 hs', '14:00'],
     ['14:00hs', '14:00'], ['14h30', '14:30'], ['14h30min', '14:30'], ['14 horas', '14:00']]) {
     const actual = parseContractText(input.replace('14hs', token)).extracted;
     assert.equal(actual.horario_inicio, start, token);
     assert.equal(actual.horario_fim, 'Não informado', token);
-    assert.equal(actual.horario_chegada, 'Não informado', token);
+    assert.equal(actual.horario_chegada, start === '14:30' ? '14:10' : '13:40', token);
   }
 });
 
@@ -30,7 +30,7 @@ test('explicit intervals, end, arrival and duration survive hour normalization',
     const actual = parseContractText(input.replace('14hs', token)).extracted;
     assert.equal(actual.horario_inicio, token.includes('30') ? '14:30' : '14:00');
     assert.equal(actual.horario_fim, token.includes('30') ? '17:30' : '17:00');
-    assert.equal(actual.horario_chegada, 'Não informado');
+    assert.equal(actual.horario_chegada, token.includes('30') ? '14:10' : '13:40');
   }
   const explicit = parseContractText(input + '\nHorário de chegada: 13h30min\nHorário fim: 18hs').extracted;
   assert.equal(explicit.horario_inicio, '14:00');
@@ -69,20 +69,28 @@ test('end and arrival alone do not supply a start', () => {
   assert.equal(actual.horario_fim, '18:00');
 });
 
+test('official arrival crosses midnight and explicit arrival takes precedence', () => {
+  const midnight = parseContractText(input.replace('14hs', '00:10')).extracted;
+  assert.equal(midnight.horario_chegada, '23:50');
+  assert.equal(midnight.horario_fim, 'Não informado');
+  const explicit = parseContractText(input + '\nChegada: 13hs').extracted;
+  assert.equal(explicit.horario_chegada, '13:00');
+});
+
 test('AI strips leading label separators deterministically and matches parser', async (t) => {
   const saved = process.env.OPENAI_API_KEY;
   process.env.OPENAI_API_KEY = 'synthetic-key';
   t.after(() => { if (saved === undefined) delete process.env.OPENAI_API_KEY; else process.env.OPENAI_API_KEY = saved; });
-  for (const prefix of [': ', 'Qual o serviço contratado: ', 'Serviço contratado: ', '']) {
+  for (const [prefix, arrival] of [[': ', null], ['Qual o serviço contratado: ', null], ['Serviço contratado: ', null], ['', '13h']]) {
     t.mock.method(global, 'fetch', async () => ({ ok: true, text: async () => JSON.stringify({ output_text: JSON.stringify({
       dados: { nome_contratante: 'Cliente Teste', horario_inicio: '14hs', servico_contratado: prefix + service },
       itens_discriminados: [{ descricao: prefix + service, valor: 570 }],
     }) }) }));
-    const actual = await organizeContractTextWithAI({ texto_bruto: input });
+    const actual = await organizeContractTextWithAI({ texto_bruto: input + (arrival ? '\nChegada: ' + arrival : '') });
     assert.equal(actual.dados.servico_contratado, service);
     assert.equal(actual.dados.horario_inicio, '14:00');
     assert.equal(actual.dados.horario_fim, '');
-    assert.equal(actual.dados.horario_chegada, '');
+    assert.equal(actual.dados.horario_chegada, arrival ? '13:00' : '13:40');
     assert.equal(actual.dados.valor_total, 570);
     assert.deepEqual(actual.itens_discriminados, [{ descricao: service, valor: 570 }]);
     t.mock.restoreAll();

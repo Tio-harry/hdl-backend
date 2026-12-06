@@ -35,13 +35,13 @@ for (const [token, expected] of formats) {
   });
 }
 
-test('real Conceicao input preserves adjacent fields without inferring end or arrival', () => {
+test('real Conceicao input preserves adjacent fields and official arrival without inferring end', () => {
   const actual = parseContractText(realText).extracted;
   const knownFormat = parseContractText(realText.replace('15hrs', '15:00')).extracted;
   assert.deepEqual({ ...actual, texto_original: '' }, { ...knownFormat, texto_original: '' });
   assert.equal(actual.horario_inicio, '15:00');
   assert.equal(actual.horario_fim, 'Não informado');
-  assert.equal(actual.horario_chegada, 'Não informado');
+  assert.equal(actual.horario_chegada, '14:40');
   assert.equal(actual.contato_contratante, '81 98151-5374');
   assert.equal(actual.data_evento, '08/10/2026');
   assert.match(actual.nome_contratante, /Conceição/i);

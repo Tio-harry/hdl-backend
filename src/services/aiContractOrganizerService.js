@@ -1201,7 +1201,7 @@ function buildSystemPrompt(dateReference = getDateReference()) {
     '15) dia_semana: calcular pela data_evento em português quando possível.',
     '16) horario_inicio e horario_fim: aceitar 15hrs, 15hr, 15h, 15 hs, 15 horas, 15h00, 15h30, 15:00, 15.00, 8hrs, 8h30, às 15, das 15 às 18, 15h às 18h; saída HH:MM. Reconhecer os rótulos Horário que inicia, Horário de início, Horário inicial, Hora que inicia, Hora de início e Início, com ou sem acentos.',
     '17) Preencha horario_fim somente quando o fim ou a duração estiver explícito no texto. A regra cadastrada de 20 minutos para a opção Visita Noite de Natal é aplicada pelo backend quando o texto confirma a opção. Papai Noel e Noite de Natal, por si só, nunca indicam duração. Deixe o fim vazio na ausência de evidência.',
-    '18) horario_chegada: preencher somente quando explicitamente informado no texto. Não inferir chegada ou duração a partir do início.',
+    '18) horario_chegada: preservar chegada explícita. Na ausência, o backend aplica a regra oficial de chegada 20 minutos antes do início. Essa regra não determina fim nem duração.',
     '19) contato_hora_do_lazer, se existir no schema do contexto, deve ser sempre "(81) 99761-7476".',
     '20) CRÍTICO — servico_contratado: somente a descrição do SERVIÇO PRINCIPAL (uma linha); máximo ~150 caracteres no backend;',
     'NUNCA incluir bloco "Dados:", listas de nomes de crianças, endereço, nem colar o texto bruto/instruções.',
