@@ -1,4 +1,5 @@
 const nameLabel = /^(?:nome\s+completo\s+do\s+contratante|nome\s+do\s+cliente|nome\s+cliente|nome|cliente|contratante)\s*:\s*/i;
+const { normalizeContractTimeNotation } = require('./contractInput');
 const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
 function extractLabeledContractName(text) {
@@ -33,8 +34,11 @@ function applyContractExtractionRules(fields, source) {
     || String(fields.nome_contratante || '').replace(nameLabel, '').trim();
   const originalName = String(source || '').split(/\r?\n/).find((line) => line.trim().toLowerCase() === result.nome_contratante.toLowerCase());
   if (originalName) result.nome_contratante = originalName.trim();
-  const text = normalize(source);
+  const text = normalize(normalizeContractTimeNotation(source));
   const token = '(\\d{1,2}(?::\\d{2}|h(?:\\d{2})?))';
+  const arrival = text.match(new RegExp(`^(?:horario\\s+(?:de\\s+)?chegada|chegada)(?:\\s*:\\s*|\\s+)${token}\\b`, 'm'));
+  result.horario_chegada = arrival && time(arrival[1]) !== null
+    ? formatTime(time(arrival[1])) : (fields.horario_chegada === 'Não informado' ? 'Não informado' : '');
   const range = text.match(new RegExp(`\\b${token}\\s*(?:as|a|ate|[-\\u2013\\u2014])\\s*${token}\\b`));
   const endLabel = text.match(new RegExp(`^(?:horario\\s+(?:final|fim|de termino)|termino|fim)(?:\\s*:\\s*|\\s+)${token}\\b`, 'm'));
   if (range && time(range[1]) !== null && time(range[2]) !== null) {

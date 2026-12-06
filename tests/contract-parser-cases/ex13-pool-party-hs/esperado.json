@@ -1,0 +1,18 @@
+{
+  "nome_contratante": "Cliente Teste",
+  "contato_contratante": "31- 9 0000 0000",
+  "local": "Endereço fictício",
+  "data_evento": "12/12/2026",
+  "horario_inicio": "14:00",
+  "horario_fim": null,
+  "horario_chegada": null,
+  "qtd_criancas": "15",
+  "faixa_etaria": "4 a 7 anos",
+  "aniversariante": "Aniversariante Teste",
+  "tema": "Festa Na Piscina",
+  "espaco": "piscina e área do salão de festas",
+  "servico_contratado": "Pool Party Básico com 02 recreadores",
+  "extras": "Sem extras",
+  "valor_total": 570,
+  "itens_valores": [{ "descricao": "Pool Party Básico com 02 recreadores", "valor": 570 }]
+}

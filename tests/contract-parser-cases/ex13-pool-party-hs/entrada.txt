@@ -1,0 +1,11 @@
+Dados:
+• Nome completo do contratante: Cliente Teste
+• Contato da Contratante: 31- 9 0000 0000
+• Endereço da festa: Endereço fictício
+• Data da festa: 12/12/2026
+• Horário que inicia: 14hs
+• Quantidade de crianças e faixa etária: 15 crianças entre 4 e 7 anos
+• Nome do aniversariante: Aniversariante Teste
+• Tema: Festa na Piscina
+• Espaço da recreação: piscina e área do salão de festas
+• Qual o serviço contratado: Pool Party Básico com 02 recreadores R$ 570,00

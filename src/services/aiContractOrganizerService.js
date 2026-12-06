@@ -1,5 +1,5 @@
 const { extractContractContact } = require('./contractContact');
-const { prepareContractIntake } = require('./contractInput');
+const { prepareContractIntake, normalizeContractTimeNotation } = require('./contractInput');
 const { parseContractText } = require('./contractTextParser');
 const { applyContractExtractionRules } = require('./contractExtractionRules');
 
@@ -137,7 +137,7 @@ function normalizeMoneyOrNull(value) {
 }
 
 function normalizeHora(value) {
-  const raw = cleanString(value);
+  const raw = normalizeContractTimeNotation(cleanString(value));
   if (!raw) return '';
 
   const direct = raw.match(/^(\d{1,2}):(\d{2})$/);
@@ -180,16 +180,6 @@ function normalizeHora(value) {
   }
 
   return '';
-}
-
-function computeHorarioChegada(horarioInicio) {
-  const match = String(horarioInicio || '').match(/^(\d{2}):(\d{2})$/);
-  if (!match) return '';
-  const total = Number(match[1]) * 60 + Number(match[2]) - 20;
-  const adjusted = total < 0 ? total + 24 * 60 : total;
-  const hh = Math.floor(adjusted / 60) % 24;
-  const mm = adjusted % 60;
-  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
 }
 
 function getDateReference(now = new Date()) {
@@ -598,6 +588,7 @@ function stripLeadingInstructionPrefixes(text) {
     for (const rx of explicit) {
       next = next.replace(rx, '');
     }
+    next = next.replace(/^[\s:?]+/, '');
     next = next.replace(/^[\s•`'"]{1,12}(?:[^\n?]{1,100}\?\s*)/, '');
     next = collapseWhitespaceSingleLine(next);
     if (next === s) break;
@@ -1107,10 +1098,7 @@ function normalizeAndValidateModelPayload(payload, dateReference = getDateRefere
   dados.horario_inicio = normalizeHora(dados.horario_inicio);
   dados.horario_fim = normalizeHora(dados.horario_fim);
 
-  dados.horario_chegada = dados.horario_inicio ? computeHorarioChegada(dados.horario_inicio) : '';
-  if (dados.horario_chegada) {
-    alertas.push('Horário de chegada calculado automaticamente (20 minutos antes do início).');
-  }
+  dados.horario_chegada = '';
 
   const normalizedItensDiscriminados = normalizeItensDiscriminados(payload.itens_discriminados);
   const deterministicFinanceApplied = applyPostProcessingHeuristics(
@@ -1213,7 +1201,7 @@ function buildSystemPrompt(dateReference = getDateReference()) {
     '15) dia_semana: calcular pela data_evento em português quando possível.',
     '16) horario_inicio e horario_fim: aceitar 15hrs, 15hr, 15h, 15 hs, 15 horas, 15h00, 15h30, 15:00, 15.00, 8hrs, 8h30, às 15, das 15 às 18, 15h às 18h; saída HH:MM. Reconhecer os rótulos Horário que inicia, Horário de início, Horário inicial, Hora que inicia, Hora de início e Início, com ou sem acentos.',
     '17) Preencha horario_fim somente quando o fim ou a duração estiver explícito no texto. A regra cadastrada de 20 minutos para a opção Visita Noite de Natal é aplicada pelo backend quando o texto confirma a opção. Papai Noel e Noite de Natal, por si só, nunca indicam duração. Deixe o fim vazio na ausência de evidência.',
-    '18) horario_chegada: sempre 20 minutos antes de horario_inicio.',
+    '18) horario_chegada: preencher somente quando explicitamente informado no texto. Não inferir chegada ou duração a partir do início.',
     '19) contato_hora_do_lazer, se existir no schema do contexto, deve ser sempre "(81) 99761-7476".',
     '20) CRÍTICO — servico_contratado: somente a descrição do SERVIÇO PRINCIPAL (uma linha); máximo ~150 caracteres no backend;',
     'NUNCA incluir bloco "Dados:", listas de nomes de crianças, endereço, nem colar o texto bruto/instruções.',

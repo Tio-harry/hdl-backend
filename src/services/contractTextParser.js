@@ -5,7 +5,7 @@
 
 const { extractContractContact, withoutContractContact } = require('./contractContact');
 const { applyContractExtractionRules, extractLabeledContractName, isChristmasNightVisit } = require('./contractExtractionRules');
-const { prepareContractIntake } = require('./contractInput');
+const { prepareContractIntake, normalizeContractTimeNotation } = require('./contractInput');
 
 function normalizeText(value) {
   if (!value) return "";
@@ -702,14 +702,13 @@ function extractServiceMoneyItems(text) {
 function buildHorarioValues(inicio, fimOverride = NOT_INFORMED) {
   const inicioPad = inicio ? padTime(inicio) : NOT_INFORMED;
   const fim = !isNotInformed(inicioPad)
-    ? (fimOverride && !isNotInformed(fimOverride) ? padTime(fimOverride) : addHours(inicioPad, 3))
+    ? (fimOverride && !isNotInformed(fimOverride) ? padTime(fimOverride) : NOT_INFORMED)
     : NOT_INFORMED;
-  const chegada = !isNotInformed(inicioPad) ? subtractMinutes(inicioPad, 20) : NOT_INFORMED;
 
   return {
     horario_inicio: inicioPad,
     horario_fim: fim,
-    horario_chegada: chegada
+    horario_chegada: NOT_INFORMED
   };
 }
 
@@ -717,7 +716,7 @@ function extractExplicitTimeRange(source) {
   const times = extractTimes(source);
   if (times.length < 2) return null;
 
-  const normalized = normalizeText(source).replace(/\s+/g, " ");
+  const normalized = normalizeText(normalizeContractTimeNotation(source)).replace(/\s+/g, " ");
   const hasExplicitRange = /(das?\s*)?\d{1,2}(?::\d{2})?\s*h?\s*(?:as|a|ate|até|-)\s*\d{1,2}(?::\d{2})?\s*h?/.test(normalized);
   if (!hasExplicitRange) return null;
 
@@ -963,7 +962,7 @@ function calculateWeekday(value) {
 function normalizeHourToken(token, fullSourceText = "") {
   if (!token) return "";
 
-  let raw = String(token).trim();
+  let raw = normalizeContractTimeNotation(token).trim();
   let value = raw
     .toLowerCase()
     .replace(/\s/g, "")
@@ -1024,7 +1023,7 @@ function normalizeHourToken(token, fullSourceText = "") {
 function extractTimes(value) {
   if (!value) return [];
 
-  const normalized = String(value)
+  const normalized = normalizeContractTimeNotation(value)
     .replace(/Ã s/gi, " as ")
     .replace(/\s+/g, " ")
     // Durations describe the service, not its starting time.
@@ -1052,33 +1051,6 @@ function padTime(value) {
   }
 
   return `${hora}:${minuto}`;
-}
-
-function subtractMinutes(timeStr, minutesToSubtract) {
-  const normalized = padTime(timeStr);
-  if (isNotInformed(normalized)) return NOT_INFORMED;
-
-  const [h, m] = normalized.split(":").map(Number);
-  const total = h * 60 + m - minutesToSubtract;
-  const adjusted = total < 0 ? total + 24 * 60 : total;
-
-  const hour = Math.floor(adjusted / 60) % 24;
-  const minute = adjusted % 60;
-
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-}
-
-function addHours(timeStr, hoursToAdd) {
-  const normalized = padTime(timeStr);
-  if (isNotInformed(normalized)) return NOT_INFORMED;
-
-  const [h, m] = normalized.split(":").map(Number);
-  const total = h * 60 + m + hoursToAdd * 60;
-
-  const hour = Math.floor(total / 60) % 24;
-  const minute = total % 60;
-
-  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
 function normalizeFaixaEtaria(value) {
@@ -1664,8 +1636,7 @@ function extractLooseService(text) {
     if (isHorarioNarrative(normalized)) continue;
     if (/^\d{1,2}\s+recreadores?$/i.test(normalized)) return cleaned;
     if (extractTrailingMoneyValue(cleaned) === null) continue;
-    if (normalized.includes("pool party completo")) return "Pool Party Completo";
-    if (normalized.includes("pool party")) return "Pool Party";
+    if (/pool party|papai noel|camarim kids/.test(normalized)) return cleanServico(cleaned);
   }
 
   const lines = splitLines(text);
@@ -1680,7 +1651,7 @@ function extractLooseService(text) {
 
         if (!isUsefulLooseValue(next)) continue;
         if (isHorarioNarrative(nextNormalized)) continue;
-        if (extractIsolatedMoneyValue(next) !== null || extractTrailingMoneyValue(next) !== null) break;
+        if (extractIsolatedMoneyValue(next) !== null) break;
         if (nextNormalized.startsWith("valor") || nextNormalized.startsWith("total")) break;
         if (isFormLabelLine(next)) break;
 
@@ -1735,6 +1706,8 @@ function extractLooseData(text) {
 }
 
 function extractLooseHorario(text) {
+  // End and arrival labels must never become a fallback starting time.
+  text = splitLines(text).filter((line) => !/^(?:hor[aá]rio\s+(?:de\s+)?(?:chegada|fim|final|t[eé]rmino)|chegada|fim|t[eé]rmino)\b/i.test(line)).join('\n');
   for (const line of splitLines(text)) {
     const cleaned = cleanExtractedValue(line);
     const normalized = normalizeText(cleaned);
@@ -2245,6 +2218,9 @@ function parseContractText(text) {
   const result = parseContractTextWithoutContact(source);
   const fields = {
     ...result.extracted,
+    // A value beginning with "Endereço" is content after the form label.
+    ...(intake.fields.local && /^endere[cç]o\s/i.test(intake.fields.local) && { local: intake.fields.local }),
+    ...(intake.fields.aniversariante && { aniversariante: intake.fields.aniversariante }),
     ...(intake.fields.opcao && { horario_fim: NOT_INFORMED }),
   };
   return buildParsedResponse({

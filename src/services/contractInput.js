@@ -1,3 +1,14 @@
+function normalizeContractTimeNotation(text) {
+  return String(text || '').replace(/\b(\d{1,2})(?::(\d{2})[ \t]*(?:hrs?|hs?|horas?)|h[ \t]*(\d{2})(?:[ \t]*min(?:utos?)?)?|[ \t]*(?:hs|hrs?|horas?))\b/gi,
+    (match, hour, colonMinutes, hMinutes, offset, source) => {
+      const before = source.slice(0, offset);
+      const after = source.slice(offset + match.length);
+      if (/(?:dura[çc][aã]o|durante|por)\s*:?\s*$/i.test(before)
+          || /^\s+de\s+(?:servi[çc]o|recrea[çc][aã]o|dura[çc][aã]o)\b/i.test(after)) return match;
+      return `${hour}:${colonMinutes || hMinutes || '00'}`;
+    });
+}
+
 function normalizeContractLines(text) {
   return String(text || '')
     .normalize('NFC')
@@ -13,9 +24,12 @@ function normalizeContractLines(text) {
 const intakeLabels = [
   ['nome', 'Nome completo do contratante', /^nome completo do contratante\b/i],
   ['local', 'Local', /^local e ponto de refer[eê]ncia\b/i],
+  ['local', 'Local', /^endere[cç]o da festa\b/i],
   ['local', 'Local', /^local(?= *:|$)/i],
+  ['aniversariante', 'Aniversariante', /^nome do aniversariante\b/i],
   ['inicio', 'Horário que inicia', /^hor[aá]rio (?:de )?entrada do papai noel\b/i],
   ['opcao', 'Serviço contratado', /^qual a op[cç][aã]o contratada\b/i],
+  ['opcao', 'Serviço contratado', /^qual (?:o )?servi[cç]o contratado\b/i],
   ['data', 'Data', /^data(?= *:| +\d|$)/i],
   ['inicio', 'Horário', /^hor[aá]rio(?= *:| +\d|$)/i],
 ];
@@ -31,6 +45,13 @@ function normalizePrice(line, context) {
   const [, description, marked, bare, reais] = match;
   if (!/\p{L}/u.test(description) || (!marked && !reais && !context && !knownCharge.test(description))) return '';
   return `${description.trim()} R$ ${(marked || bare).replace(/\.(?=\d{2}$)/, ',')}`;
+}
+
+function normalizeFinancialLine(line, context = false) {
+  const parts = line.split('+');
+  if (parts.length === 1) return context ? normalizePrice(line, true) || line : line;
+  const pricedParts = parts.map((part) => normalizePrice(part, context));
+  return pricedParts.every(Boolean) ? pricedParts.join('\n') : line;
 }
 
 function prepareContractIntake(text) {
@@ -50,21 +71,15 @@ function prepareContractIntake(text) {
         value = lines[++i];
       }
       fields[field] ||= value;
-      const option = field === 'opcao' ? normalizePrice(value, true) || value : value;
+      const option = field === 'opcao' ? normalizeFinancialLine(value, true) : value;
       if (value) normalized.push(`${canonical}: ${option}`);
       continue;
     }
 
-    const parts = line.split('+');
-    const pricedParts = parts.length > 1 ? parts.map((part) => normalizePrice(part, false)) : [];
-    if (pricedParts.length && pricedParts.every(Boolean)) {
-      normalized.push(...pricedParts);
-    } else {
-      normalized.push(line);
-    }
+    normalized.push(normalizeFinancialLine(line));
   }
 
   return { text: normalized.join('\n'), fields };
 }
 
-module.exports = { normalizeContractLines, prepareContractIntake };
+module.exports = { normalizeContractLines, normalizeContractTimeNotation, prepareContractIntake };
