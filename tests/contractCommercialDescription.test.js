@@ -15,12 +15,12 @@ test('commercial fixture preserves every field', () => {
   }
 });
 
-test('all requested hour spellings preserve start and official arrival without inferring end', () => {
+test('all requested hour spellings preserve start, official arrival and default end', () => {
   for (const [token, start] of [['14h', '14:00'], ['14hs', '14:00'], ['14HS', '14:00'], ['14 hs', '14:00'],
     ['14:00hs', '14:00'], ['14h30', '14:30'], ['14h30min', '14:30'], ['14 horas', '14:00']]) {
     const actual = parseContractText(input.replace('14hs', token)).extracted;
     assert.equal(actual.horario_inicio, start, token);
-    assert.equal(actual.horario_fim, 'Não informado', token);
+    assert.equal(actual.horario_fim, start === '14:30' ? '17:30' : '17:00', token);
     assert.equal(actual.horario_chegada, start === '14:30' ? '14:10' : '13:40', token);
   }
 });
@@ -72,7 +72,7 @@ test('end and arrival alone do not supply a start', () => {
 test('official arrival crosses midnight and explicit arrival takes precedence', () => {
   const midnight = parseContractText(input.replace('14hs', '00:10')).extracted;
   assert.equal(midnight.horario_chegada, '23:50');
-  assert.equal(midnight.horario_fim, 'Não informado');
+  assert.equal(midnight.horario_fim, '03:10');
   const explicit = parseContractText(input + '\nChegada: 13hs').extracted;
   assert.equal(explicit.horario_chegada, '13:00');
 });
@@ -89,7 +89,7 @@ test('AI strips leading label separators deterministically and matches parser', 
     const actual = await organizeContractTextWithAI({ texto_bruto: input + (arrival ? '\nChegada: ' + arrival : '') });
     assert.equal(actual.dados.servico_contratado, service);
     assert.equal(actual.dados.horario_inicio, '14:00');
-    assert.equal(actual.dados.horario_fim, '');
+    assert.equal(actual.dados.horario_fim, '17:00');
     assert.equal(actual.dados.horario_chegada, arrival ? '13:00' : '13:40');
     assert.equal(actual.dados.valor_total, 570);
     assert.deepEqual(actual.itens_discriminados, [{ descricao: service, valor: 570 }]);

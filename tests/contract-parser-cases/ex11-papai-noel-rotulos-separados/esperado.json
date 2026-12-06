@@ -3,7 +3,7 @@
   "local": "Clube de Golfe do Recife",
   "data_evento": "13/12/{ano_atual}",
   "horario_inicio": "18:00",
-  "horario_fim": null,
+  "horario_fim": "21:00",
   "servico_contratado": "Papai Noel",
   "extras": "Sem extras",
   "valor_total": 500,

@@ -35,12 +35,12 @@ for (const [token, expected] of formats) {
   });
 }
 
-test('real Conceicao input preserves adjacent fields and official arrival without inferring end', () => {
+test('real Conceicao input preserves adjacent fields, official arrival and default end', () => {
   const actual = parseContractText(realText).extracted;
   const knownFormat = parseContractText(realText.replace('15hrs', '15:00')).extracted;
   assert.deepEqual({ ...actual, texto_original: '' }, { ...knownFormat, texto_original: '' });
   assert.equal(actual.horario_inicio, '15:00');
-  assert.equal(actual.horario_fim, 'Não informado');
+  assert.equal(actual.horario_fim, '18:00');
   assert.equal(actual.horario_chegada, '14:40');
   assert.equal(actual.contato_contratante, '81 98151-5374');
   assert.equal(actual.data_evento, '08/10/2026');
@@ -57,7 +57,7 @@ test('preserves explicit end and recreation time instead of invitation', () => {
   assert.equal(explicit.horario_fim, '17:00');
   const invitation = parseContractText(realText.replace('Horário que inicia: 15hrs', '15:00 no convite - recreadores começam às 15h30')).extracted;
   assert.equal(invitation.horario_inicio, '15:30');
-  assert.equal(invitation.horario_fim, 'Não informado');
+  assert.equal(invitation.horario_fim, '18:30');
 });
 
 test('does not extract hours from ordinary numeric fields or invalid minutes', () => {

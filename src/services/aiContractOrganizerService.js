@@ -1200,7 +1200,7 @@ function buildSystemPrompt(dateReference = getDateReference()) {
     '14) Se ano não vier na data, assumir ano atual e registrar alerta "Ano do evento não informado; assumido automaticamente como [ano].".',
     '15) dia_semana: calcular pela data_evento em português quando possível.',
     '16) horario_inicio e horario_fim: aceitar 15hrs, 15hr, 15h, 15 hs, 15 horas, 15h00, 15h30, 15:00, 15.00, 8hrs, 8h30, às 15, das 15 às 18, 15h às 18h; saída HH:MM. Reconhecer os rótulos Horário que inicia, Horário de início, Horário inicial, Hora que inicia, Hora de início e Início, com ou sem acentos.',
-    '17) Preencha horario_fim somente quando o fim ou a duração estiver explícito no texto. A regra cadastrada de 20 minutos para a opção Visita Noite de Natal é aplicada pelo backend quando o texto confirma a opção. Papai Noel e Noite de Natal, por si só, nunca indicam duração. Deixe o fim vazio na ausência de evidência.',
+    '17) O backend determina o fim nesta prioridade: fim explícito, duração explícita, regra comercial homologada (Visita Noite de Natal: 20 minutos), duração padrão oficial de 3 horas. Papai Noel e referências genéricas a Natal não ativam a regra de Visita Noite de Natal. Sem início válido, não calcular horários. Preserve os horários explícitos do texto.',
     '18) horario_chegada: preservar chegada explícita. Na ausência, o backend aplica a regra oficial de chegada 20 minutos antes do início. Essa regra não determina fim nem duração.',
     '19) contato_hora_do_lazer, se existir no schema do contexto, deve ser sempre "(81) 99761-7476".',
     '20) CRÍTICO — servico_contratado: somente a descrição do SERVIÇO PRINCIPAL (uma linha); máximo ~150 caracteres no backend;',
@@ -1444,10 +1444,9 @@ async function organizeContractTextWithAI({ texto_bruto, contexto }) {
     ...normalizedPayload.dados,
     ...(intake.fields.local && { local: parsed.local }),
     ...(intake.fields.data && { data_evento: parsed.data_evento, dia_semana: parsed.dia_semana }),
-    ...(intake.fields.inicio && {
-      horario_inicio: cleanString(parsed.horario_inicio).replace(/^Não informado$/, ''),
-      horario_chegada: cleanString(parsed.horario_chegada).replace(/^Não informado$/, ''),
-    }),
+    // Scheduling uses the source parser, including absence/invalidity, rather than a model guess.
+    horario_inicio: cleanString(parsed.horario_inicio).replace(/^Não informado$/, ''),
+    horario_chegada: cleanString(parsed.horario_chegada).replace(/^Não informado$/, ''),
     horario_fim: '',
     servico_contratado: parsed.servico_contratado,
   }, source);

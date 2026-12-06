@@ -59,6 +59,7 @@ function applyContractExtractionRules(fields, source) {
   const minutes = duration ? +duration[1] * (/^(hora|h)/.test(duration[2]) ? 60 : 1) + +(duration[3] || 0) : null;
   if (minutes > 0) result.horario_fim = formatTime(start + minutes);
   else if (isChristmasNightVisit(fields.servico_contratado)) result.horario_fim = formatTime(start + 20);
+  else result.horario_fim = formatTime(start + 180);
   return result;
 }
 

@@ -11,9 +11,24 @@
 
 O fallback de extractLooseName aceitava a linha inteira porque Nome/Nome cliente nao eram labels reconhecidos. contractExtractionRules agora extrai apenas labels no inicio da linha, seguidos por dois-pontos. Reconhece Nome, Nome cliente, Nome do cliente, Cliente, Contratante e Nome completo do contratante, com espacos/caixa tolerantes. Joao Nome da Silva nao sofre remocao de palavras. O nome estruturado chega ao preview, contrato, evento e PDF.
 
-O parser atual continua calculando 3h em buildHorarioValues. A regra complementar e aplicada apenas na extracao, pelos processadores sem IA e com IA. Nao roda ao salvar/reabrir contrato.
+### Regras oficiais de horários
 
-Precedencia: intervalo explicito ou rotulo de termino > duracao explicita > Visita Noite de Natal com 20min > resultado geral existente. A expressao principal e reconhecida no servico normalizado (acentos, pontuacao, caixa e espacos), sem apagar sua descricao. Uma linha de servico sem rotulo iniciada pela expressao tambem e reconhecida.
+Confirmadas em 06/12/2026. A camada determinística compartilhada `contractExtractionRules` aplica as regras abaixo nos dois mecanismos de extração. O início vem do parser do texto, inclusive no fluxo com IA. Estas regras não são reaplicadas ao salvar ou reabrir contratos existentes.
+
+Para determinar o fim, respeitar esta prioridade:
+
+1. Horário final explícito, em intervalo ou rótulo de término. Preservar o intervalo quando também houver duração.
+2. Duração explícita, somada ao início válido.
+3. Regra comercial específica homologada. A opção **Visita Noite de Natal**, inclusive com Papai Noel e Duende, tem duração de **20 minutos**.
+4. Na ausência das anteriores, duração padrão oficial de **três horas**.
+
+A expressão da visita é reconhecida no início da descrição do serviço normalizado, tolerando acentos, pontuação, caixa e espaços, e preservando a descrição comercial. Referências em tema ou observações não acionam a exceção. Outras regras comerciais futuras precisam de confirmação e teste específico antes de substituir o padrão.
+
+Para a chegada, preservar primeiro o horário explicitamente informado. Na ausência, calcular **20 minutos antes do início**. As contas de chegada e fim atravessam a meia-noite. Sem início válido, não calcular chegada ou fim. Um fim ou chegada explicitamente informado pode ser preservado sem criar um início.
+
+Exemplos de referência: `14hs` → chegada `13:40`, início `14:00`, fim `17:00`; `15h30` → `15:10`, `15:30`, `18:30`; `14h às 18h` mantém fim `18:00`; duração de duas horas às `14h` termina às `16:00`; início às `23h` termina às `02:00`. Na opção Visita Noite de Natal às `14h`, o fim é `14:20`, salvo fim ou duração explícitos.
+
+A remoção do fallback de três horas em `567b230` alterou expectativas antigas para fim ausente e causou a regressão. A chegada foi restaurada em `9edc764`, mas o fim ainda ficou ausente. A restauração atual usa a regra de negócio acima como fundamento para recuperar as expectativas históricas, mantendo testes de formatos, descrição comercial, finanças, contato e rótulos separados. A suíte permanente `tests/contractScheduleRules.test.js` cobre a mesma matriz no parser e na IA simulada.
 
 Papai Noel, Duende, Chegada do Papai Noel, Recreacao de Natal, Video do Papai Noel e Evento de Natal com Papai Noel nao recebem 20min. Chegada permanece inicio menos20min. Edicao manual do fim para21:00 foi salva/reaberta e permaneceu21:00; teste unitario cobre21:10 explicito,40min e1h, alem da virada da meia-noite.
 

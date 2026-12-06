@@ -29,7 +29,7 @@ test('form variants preserve labels, names, addresses, times and money', () => {
     assert.equal(fields.local, 'Clube de Teste');
     assert.equal(fields.data_evento, `13/12/${new Date().getFullYear()}`);
     assert.equal(fields.horario_inicio, '18:00');
-    assert.equal(fields.horario_fim, 'Não informado');
+    assert.equal(fields.horario_fim, '21:00');
     assert.equal(fields.servico_contratado, 'Papai Noel');
     assert.equal(fields.extras, 'Sem extras');
     assert.equal(fields.valor_total, 500);
@@ -55,7 +55,7 @@ test('ordinary plus expressions and unrelated digit strings are not charges or c
   assert.deepEqual(result.itens_valores, []);
 });
 
-test('AI ignores unsupported end and removes intake labels from the model response', async (t) => {
+test('AI replaces unsupported end with official rules and removes intake labels', async (t) => {
   const originalKey = process.env.OPENAI_API_KEY;
   process.env.OPENAI_API_KEY = 'synthetic-test-key';
   t.after(() => {
@@ -78,7 +78,7 @@ test('AI ignores unsupported end and removes intake labels from the model respon
     text: async () => JSON.stringify({ output_text: JSON.stringify(model) }),
   }));
   const text = fixture('ex11-papai-noel-rotulos-separados');
-  for (const [extra, expectedEnd] of [['', ''], ['\nDuração: 40 minutos', '18:40'], ['\nHorário fim: 18:50', '18:50']]) {
+  for (const [extra, expectedEnd] of [['', '21:00'], ['\nDuração: 40 minutos', '18:40'], ['\nHorário fim: 18:50', '18:50']]) {
     const result = await organizeContractTextWithAI({ texto_bruto: text + extra });
     assert.equal(result.dados.horario_fim, expectedEnd);
     assert.equal(result.dados.nome_contratante, 'Dalva cavalcanti de Santana lima');
