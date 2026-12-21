@@ -20,6 +20,7 @@ const {
   requirePermission,
   requireRole,
 } = require('./middleware/authMiddleware');
+const { createAgendaOrderRouter } = require('./routes/agendaOrderRoutes');
 const { createAuthRouter } = require('./routes/authRoutes');
 const { mountOrquestraRouter } = require('./routes/orquestraRoutes');
 const { createAdminUsersRouter } = require('./routes/adminUsersRoutes');
@@ -58,6 +59,7 @@ app.use(cors({
 app.use(express.json());
 app.use(protegerRotas);
 app.use(createAuthRouter());
+app.use(createAgendaOrderRouter(pool));
 app.use(createAdminUsersRouter());
 app.use(createHomeSummaryRouter());
 app.use(createAutomaticBackupRouter());
