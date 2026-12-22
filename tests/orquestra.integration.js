@@ -71,12 +71,12 @@ test('contrato HTTP da Orquestra com Agenda, recreadores e escala do PostgreSQL 
       const evento = {
         id: 'evt-001', identificador: 'EX-01', data: '2026-04-30', hora_inicio: '09:05:00',
         hora_fim: '11:10:30', cidade: null, status_aceite_praca: 'OK Praça Teste',
-        regiao: null, qtd_recreadores: 2, qtd_escalados: 2, servico: 'Serviço Fictício',
+        regiao: null, regiao_provisoria: false, qtd_recreadores: 2, qtd_escalados: 2, servico: 'Serviço Fictício',
       };
       const outro = {
         id: 'evt-002', identificador: null, data: '2026-05-01', hora_inicio: '23:30:00',
         hora_fim: null, cidade: null, status_aceite_praca: 'Pendente Praça Teste',
-        regiao: null, qtd_recreadores: null, qtd_escalados: 0, servico: null,
+        regiao: null, regiao_provisoria: false, qtd_recreadores: null, qtd_escalados: 0, servico: null,
       };
       // Semântica da revisão: tests/orquestraContrato.integration.js.
       for (const item of [evento, outro]) item.revisao = (await get('/eventos/' + item.id)).revisao;

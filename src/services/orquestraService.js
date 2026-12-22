@@ -1,5 +1,5 @@
 const { createHash } = require('node:crypto');
-const { normalizarPraca, regiaoDaPraca } = require('./pracasService');
+const { normalizarPraca, regiaoDaPraca, pracaAindaAutomatica } = require('./pracasService');
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -42,6 +42,7 @@ function regiaoDoEvento(row) {
 }
 
 // Signature of the operational state, not a date. Names, address and payments stay out on purpose.
+// regiao_provisoria is derived from the praça and the team below, so any change in it changes the signature.
 // Changing this list or its order changes every revision: bump the "r1" prefix when doing so.
 function revisao(item, servicoId, equipe) {
   const estado = [
@@ -53,6 +54,8 @@ function revisao(item, servicoId, equipe) {
 }
 
 function evento(row) {
+  const regiaoEvento = regiaoDoEvento(row);
+  const qtdEscalados = Number(row.qtd_escalados);
   const item = {
     id: row.id,
     identificador: row.identificador,
@@ -61,9 +64,10 @@ function evento(row) {
     hora_fim: horaCivil(row.hora_fim),
     cidade: cidadeComprovada(row.cidade),
     status_aceite_praca: row.status_aceite_praca,
-    regiao: regiaoDoEvento(row),
+    regiao: regiaoEvento,
+    regiao_provisoria: regiaoEvento !== null && qtdEscalados === 0 && pracaAindaAutomatica(row.status_aceite_praca),
     qtd_recreadores: row.qtd_recreadores,
-    qtd_escalados: Number(row.qtd_escalados),
+    qtd_escalados: qtdEscalados,
     servico: row.servico,
   };
   return { ...item, revisao: revisao(item, row.servico_id ?? null, row.equipe ?? []) };

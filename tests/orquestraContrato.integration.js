@@ -8,7 +8,7 @@ const crm = require('./fixtures/crmGestaoContract989ca8e');
 
 const TOKEN = 'fixture-orquestra-contrato';
 const CAMPOS_EVENTO = ['id', 'identificador', 'data', 'hora_inicio', 'hora_fim', 'cidade', 'status_aceite_praca',
-  'regiao', 'qtd_recreadores', 'qtd_escalados', 'servico', 'revisao'];
+  'regiao', 'regiao_provisoria', 'qtd_recreadores', 'qtd_escalados', 'servico', 'revisao'];
 
 /** API real sobre tabelas temporárias do banco descartável; tudo é desfeito no fim. */
 async function comApi(executar) {
@@ -105,14 +105,14 @@ test('cidade só sai quando o campo inteiro é um município conhecido com UF', 
   });
 });
 
-test('regiao é a praça que a Agenda mostra, com ou sem aceite pendente', async () => {
+test('regiao é a praça que a Agenda mostra, com ou sem prefixo antigo', async () => {
   const recife = { id: 'r-rec', nome: 'Recife - PE' };
   const jampa = { id: 'r-jp', nome: 'João Pessoa - PB' };
   const fortaleza = { id: 'r-for', nome: 'Fortaleza - CE' };
   const natal = { id: 'r-nat', nome: 'Natal - RN' };
   const caruaru = { id: 'r-car', nome: 'Caruaru - PE' };
   const casos = [
-    // "Pendente" e "OK" falam do aceite; a praça é a mesma.
+    // "Pendente" e "OK" são prefixos antigos; a praça é a mesma.
     ['Pendente Recife', recife], ['OK Recife', recife], ['Recife PE', recife],
     ['Pendente João Pessoa', jampa], ['ok  joao pessoa pb', jampa], ['João Pessoa PB', jampa],
     ['Pendente Fortaleza', fortaleza], ['Fortaleza CE', fortaleza],
@@ -146,6 +146,46 @@ test('regiao é a praça que a Agenda mostra, com ou sem aceite pendente', async
     // Duas regiões ativas para a mesma praça: não há como escolher.
     await sql("INSERT INTO regions (id, nome_regiao) VALUES ('r-rec-2', 'Recife')");
     assert.equal((await get('/eventos/evt-1')).dados.regiao, null);
+  });
+});
+
+test('regiao_provisoria indica só a praça automática de evento ainda sem equipe', async () => {
+  await comApi(async ({ sql, get }) => {
+    const ler = async (id) => (await get('/eventos/' + id)).dados;
+    const recife = { id: 'r-rec', nome: 'Recife - PE' };
+
+    // Evento novo: a praça vem do valor padrão da coluna, como no Gerador de Contratos.
+    await sql("INSERT INTO eventos (id, contratante_nome, data_evento) VALUES ('evt-novo', 'Cliente Sigiloso', '10/05/2026')");
+    const novo = await ler('evt-novo');
+    assert.equal(novo.status_aceite_praca, 'Pendente Recife');
+    assert.deepEqual(novo.regiao, recife); // a praça da Agenda continua informada
+    assert.equal(novo.regiao_provisoria, true);
+    assert.deepEqual((await get('/eventos?inicio=2026-05-10&fim=2026-05-10')).dados, [novo]);
+
+    // Com alguém escalado deixa de ser provisória, qualquer que seja a região da pessoa; a praça não muda.
+    await sql("INSERT INTO escala_eventos (id, evento_id, colaborador_id) VALUES ('esc-1', 'evt-novo', 'col-1')");
+    const escalado = await ler('evt-novo');
+    assert.equal(escalado.regiao_provisoria, false);
+    assert.deepEqual(escalado.regiao, recife);
+    assert.notEqual(escalado.revisao, novo.revisao);
+
+    // Escala esvaziada sem escolha de praça: volta a ser possivelmente provisória.
+    await sql("DELETE FROM escala_eventos WHERE id = 'esc-1'");
+    assert.deepEqual(await ler('evt-novo'), novo);
+
+    // Escolha manual, ainda sem equipe: não é provisória, inclusive quando a pessoa confirma Recife.
+    for (const praca of ['Recife PE', 'Fortaleza CE']) {
+      await sql("UPDATE eventos SET status_aceite_praca = $1 WHERE id = 'evt-novo'", [praca]);
+      const escolhido = await ler('evt-novo');
+      assert.equal(escolhido.regiao_provisoria, false, praca);
+      assert.notEqual(escolhido.revisao, novo.revisao, praca);
+    }
+
+    // Outros prefixos antigos foram escolhidos por alguém; sem praça reconhecida não há o que marcar.
+    for (const [i, praca] of ['OK Recife', 'Pendente João Pessoa', 'Praça Extinta', '', null].entries()) {
+      await criarEvento(sql, 'evt-' + i, { praca });
+      assert.equal((await ler('evt-' + i)).regiao_provisoria, false, JSON.stringify(praca));
+    }
   });
 });
 
@@ -226,7 +266,7 @@ test('contrato ampliado continua legível pelo CRM 989ca8e e sem dados pessoais'
     for (const item of lista.dados) assert.deepEqual(Object.keys(item).sort(), [...CAMPOS_EVENTO].sort());
     assert.deepEqual(Object.keys(equipe.dados[0]).sort(), ['funcao', 'nome', 'recreador_id', 'regiao', 'status_aceite']);
 
-    // O leitor publicado aceita a resposta, preserva os campos conhecidos e ignora `regiao` e `revisao` do evento.
+    // O leitor publicado aceita a resposta, preserva os campos conhecidos e ignora `regiao`, `regiao_provisoria` e `revisao` do evento.
     assert.deepEqual(crm.list(crm.evento)(lista.dados), [
       { id: 'evt-1', identificador: null, data: '2026-05-10', horaInicio: '14:00:00', horaFim: '18:00:00', cidade: null,
         statusAceitePraca: 'Recife PE', qtdRecreadores: 2, qtdEscalados: 1, servico: 'Serviço Um' },

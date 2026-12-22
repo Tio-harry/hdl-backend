@@ -43,6 +43,7 @@ Objetos sintéticos de exemplo, já com os nomes de campos do contrato:
     "cidade": null,
     "status_aceite_praca": "Recife PE",
     "regiao": { "id": "reg-recife", "nome": "Recife - PE" },
+    "regiao_provisoria": false,
     "qtd_recreadores": 3,
     "qtd_escalados": 1,
     "servico": "Serviço Teste",
@@ -58,7 +59,7 @@ Objetos sintéticos de exemplo, já com os nomes de campos do contrato:
 }
 ```
 
-Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_id` corresponde a `recreador.id` e vem de `escala_eventos.colaborador_id`. Use `identificador` para exibição. A região do recreador vem de `colaborador_perfil_equipe.region_id` e pode ser `null`. `ativo` usa o cadastro do colaborador e pode ser `null` em registros legados. `qtd_escalados` conta as linhas atuais da escala, inclusive pendências e recusas, seguindo a contagem da Agenda. `servico` vem do catálogo do serviço principal quando vinculado. A praça e o estado do aceite vêm juntos em `status_aceite_praca`, conforme o dado operacional existente.
+Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_id` corresponde a `recreador.id` e vem de `escala_eventos.colaborador_id`. Use `identificador` para exibição. A região do recreador vem de `colaborador_perfil_equipe.region_id` e pode ser `null`. `ativo` usa o cadastro do colaborador e pode ser `null` em registros legados. `qtd_escalados` conta as linhas atuais da escala, inclusive pendências e recusas, seguindo a contagem da Agenda. `servico` vem do catálogo do serviço principal quando vinculado. `status_aceite_praca` traz o texto da praça como está na Gestão (veja "Região do evento"). O aceite de cada pessoa está em `integrante.status_aceite`.
 
 ### Cidade do evento
 
@@ -72,13 +73,26 @@ Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_i
 
 `regiao` é `{ "id", "nome" }` da praça do evento no cadastro oficial (`regions`), ou `null`. É a mesma praça que a Agenda mostra. As praças em operação são Recife, João Pessoa, Fortaleza, Natal e Caruaru, e cada uma abrange a sua região de atendimento.
 
-- Origem: o nome da praça em `status_aceite_praca`. Os prefixos `OK` e `Pendente` falam do aceite e não mudam a praça: `Pendente Recife`, `OK Recife` e `Recife PE` são Recife.
+- Origem: o nome da praça em `status_aceite_praca`. Apesar do nome do campo, ele não informa aceite. `OK` e `Pendente` são prefixos antigos, que nenhuma tela grava mais, e não mudam a praça: `Pendente Recife`, `OK Recife` e `Recife PE` são Recife.
 - Regra: `src/services/pracasService.js`, usada também pelo diagnóstico de praça da equipe. O nome é comparado com o das regiões ativas, com ou sem UF, sem considerar acentos e maiúsculas. `tests/orquestraContrato.integration.js` confere o resultado contra uma cópia da regra da tela da Agenda. Se a Agenda mudar a regra, atualize os dois.
 - É `null` quando a praça está vazia, não corresponde a uma região ativa ou corresponde a mais de uma.
 - Endereço, `cidade` e região dos recreadores escalados nunca são usados.
-- Todo evento novo nasce com `Pendente Recife` até alguém escolher outra praça na Agenda. A API mostra o que está registrado, como a tela.
+- A praça é escolhida por uma pessoa. Todo evento novo nasce com `Pendente Recife`, a praça de maior volume. Para outra praça, o gestor troca a classificação antes de escalar, e a tela passa a oferecer só os recreadores daquela região. Com equipe escalada, a troca fica bloqueada. Escalar, substituir ou remover pessoas não muda a praça.
 - Desativar ou renomear uma região afeta a correspondência dos eventos que guardam o nome antigo, na Agenda e aqui.
 - `status_aceite_praca` continua com o texto original e o mesmo filtro `status`. Para separar por praça, use `regiao.id`.
+
+### Região possivelmente provisória
+
+`regiao_provisoria` é sempre `true` ou `false`. É `true` somente quando as três condições valem:
+
+1. `status_aceite_praca` ainda é o valor automático `Pendente Recife`;
+2. o evento não tem ninguém escalado;
+3. `regiao` foi reconhecida.
+
+- É um alerta de que a praça ainda pode mudar. Não prova que ela esteja errada nem que ninguém a conferiu, porque um evento de Recife pode ficar com o valor automático até receber equipe.
+- `false` também não é comprovação histórica: indica apenas que as condições acima não valem agora. Se a equipe for toda removida e a praça ainda for a automática, volta a ser `true`.
+- `regiao` continua informada, igual à Agenda. Com `true`, evite ações difíceis de desfazer que dependam da praça.
+- Se a equipe for de outra região, a API não corrige a praça nem avisa. Vale o que está registrado na Agenda.
 
 ### Revisão do evento
 
@@ -90,7 +104,7 @@ Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_i
 | Revisão do estado | `revisao`. Diz se o estado mudou entre duas consultas. Não diz quando, o quê nem quem. |
 | Horário da consulta | Definido pelo consumidor. Não representa alteração. |
 
-Muda com: data, horários, `cidade`, `status_aceite_praca`, `regiao`, quantidade contratada, serviço principal, inclusão, remoção ou substituição de integrante, função e aceite de cada integrante.
+Muda com: data, horários, `cidade`, `status_aceite_praca`, `regiao`, `regiao_provisoria`, quantidade contratada, serviço principal, inclusão, remoção ou substituição de integrante, função e aceite de cada integrante.
 
 Não muda com: pagamentos, valores, observações, contratante, endereço, `identificador`, e nomes de recreadores, regiões ou serviços corrigidos no cadastro.
 
@@ -107,7 +121,7 @@ A `revisao` usa apenas IDs e campos operacionais já presentes nesta API. Nenhum
 
 ### Compatibilidade
 
-`regiao` e `revisao` do evento são acréscimos à v1. O leitor do CRM publicado em `989ca8e` ignora campos novos e continua aceitando a resposta, o que é conferido por `tests/orquestraContrato.integration.js`. Para usar os campos, o CRM precisa incluí-los no próprio leitor.
+`regiao`, `regiao_provisoria` e `revisao` do evento são acréscimos à v1. O leitor do CRM publicado em `989ca8e` ignora campos novos e continua aceitando a resposta, o que é conferido por `tests/orquestraContrato.integration.js`. Para usar os campos, o CRM precisa incluí-los no próprio leitor.
 
 A v1 limita o detalhe do evento aos mesmos campos do resumo. Cadastro do contratante, endereço, observações livres, documentos, contatos, dados bancários e valores ficam fora do contrato.
 
