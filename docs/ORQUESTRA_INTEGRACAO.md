@@ -66,17 +66,19 @@ Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_i
 
 - Origem: `eventos.cidade`. O Gerador de Contratos grava ali o texto completo do local do contrato, igual a `endereco_evento`, e uma edição do contrato grava de novo. A tela da Agenda permite texto livre ("Cidade / Bairro"). Não existe hoje um campo próprio de município.
 - Regra: só há valor quando o campo inteiro, sem considerar acentos, maiúsculas e separadores, é um dos municípios que a Gestão reconhece (Recife, Caruaru, João Pessoa, Fortaleza, Natal e São Paulo) acompanhado da UF. A cidade nunca é extraída de dentro de um endereço, e o texto original não é devolvido.
-- Limitação: com os registros atuais, o esperado é `null` em todos os eventos. `null` significa "não informado de forma confiável". Para preencher, a Gestão precisa de um campo próprio de município.
+- Limitação: com os registros atuais, o esperado é `null` em todos os eventos. `null` significa "não informado de forma confiável". A Hora do Lazer opera por praças, e não por municípios: para saber onde o evento é atendido, use `regiao`.
 
-### Região do evento
+### Região do evento (praça operacional)
 
-`regiao` é `{ "id", "nome" }` da região oficial (`regions`) correspondente à praça do evento, ou `null`.
+`regiao` é `{ "id", "nome" }` da praça do evento no cadastro oficial (`regions`), ou `null`. É a mesma praça que a Agenda mostra. As praças em operação são Recife, João Pessoa, Fortaleza, Natal e Caruaru, e cada uma abrange a sua região de atendimento.
 
-- Origem: `status_aceite_praca`, comparado com o nome das regiões pela mesma normalização da Agenda, com ou sem UF e com ou sem o prefixo `OK`. O evento não guarda o ID da região.
-- É `null` quando a praça está vazia, não corresponde a nenhuma região, corresponde a mais de uma, ou começa com `Pendente`. `Pendente Recife` é o valor automático de todo evento novo e não comprova que alguém escolheu Recife.
-- A região dos recreadores escalados nunca é usada. Praça é a região que atende o evento e pode ser diferente da cidade onde ele acontece.
-- Uma região desativada continua sendo informada. Renomear uma região pode desfazer a correspondência e levar a `null`.
-- `status_aceite_praca` continua com o texto original e o mesmo filtro `status`.
+- Origem: o nome da praça em `status_aceite_praca`. Os prefixos `OK` e `Pendente` falam do aceite e não mudam a praça: `Pendente Recife`, `OK Recife` e `Recife PE` são Recife.
+- Regra: `src/services/pracasService.js`, usada também pelo diagnóstico de praça da equipe. O nome é comparado com o das regiões ativas, com ou sem UF, sem considerar acentos e maiúsculas. `tests/orquestraContrato.integration.js` confere o resultado contra uma cópia da regra da tela da Agenda. Se a Agenda mudar a regra, atualize os dois.
+- É `null` quando a praça está vazia, não corresponde a uma região ativa ou corresponde a mais de uma.
+- Endereço, `cidade` e região dos recreadores escalados nunca são usados.
+- Todo evento novo nasce com `Pendente Recife` até alguém escolher outra praça na Agenda. A API mostra o que está registrado, como a tela.
+- Desativar ou renomear uma região afeta a correspondência dos eventos que guardam o nome antigo, na Agenda e aqui.
+- `status_aceite_praca` continua com o texto original e o mesmo filtro `status`. Para separar por praça, use `regiao.id`.
 
 ### Revisão do evento
 

@@ -41,6 +41,7 @@ const {
   reverterQuitacaoEscala,
 } = require('./services/escalaPagamentosService');
 const { validarFuncaoEscala } = require('./services/funcoesEquipeService');
+const { normalizarPraca: normalizePracaDiagnostico, nomeDaPraca } = require('./services/pracasService');
 const { resolvePrincipal } = require('./services/natalService');
 const { startAutomaticBackupScheduler } = require('./services/automaticBackupScheduler');
 const { bootstrapInitialGestor, ensureAuthSchema } = require('./services/authService');
@@ -483,17 +484,6 @@ function getEventoFinanceiroNormalizado(evento) {
   };
 }
 
-function normalizePracaDiagnostico(value) {
-  return String(value ?? '')
-    .trim()
-    .toLowerCase()
-    .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .replace(/[^a-z0-9]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 const PRACA_STATUS_LABEL_BY_NOME = new Map([
   ['recife', 'Recife PE'],
   ['caruaru', 'Caruaru PE'],
@@ -527,10 +517,7 @@ function buildPracaStatusAceiteFromRegion(region) {
 }
 
 function buildPracaStatusAceiteFromStatusValue(value) {
-  const bruto = String(value ?? '').trim().replace(/\s+/g, ' ');
-  if (!bruto) return '';
-
-  const semPrefixo = bruto.replace(/^(OK|Pendente)\s+/i, '').trim();
+  const semPrefixo = nomeDaPraca(value);
   if (!semPrefixo) return '';
 
   const viaRegion = buildPracaStatusAceiteFromRegion({ nome_regiao: semPrefixo });

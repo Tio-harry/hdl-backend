@@ -1,4 +1,5 @@
 const { createHash } = require('node:crypto');
+const { normalizarPraca, regiaoDaPraca } = require('./pracasService');
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -23,33 +24,21 @@ function recreador(row) {
   return { id: row.id, nome: row.nome, regiao: regiao(row), ativo: row.ativo };
 }
 
-// Same normalization the Agenda uses to compare praças (index.js, normalizePracaDiagnostico).
-function chave(value) {
-  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-}
-
 // Municipalities already recognized by the Gestão (PRACA_STATUS_LABEL_BY_NOME in index.js).
 const CIDADES = new Map([
   'Recife - PE', 'Caruaru - PE', 'João Pessoa - PB', 'Fortaleza - CE', 'Natal - RN', 'São Paulo - SP',
-].map((nome) => [chave(nome), nome]));
+].map((nome) => [normalizarPraca(nome), nome]));
 
 // eventos.cidade receives the contract's full address. Only a field that is, as a whole, a known
 // municipality with its UF is returned; a city is never extracted from inside a longer text.
 function cidadeComprovada(value) {
-  return CIDADES.get(chave(value)) ?? null;
+  return CIDADES.get(normalizarPraca(value)) ?? null;
 }
 
-// The praça is stored as text. "Pendente ..." is not a confirmed praça: "Pendente Recife" is the
-// column default of every new event. Otherwise it must match exactly one official region.
-function regiaoDaPraca(statusAceitePraca, regioes) {
-  const praca = String(statusAceitePraca ?? '').trim();
-  if (/^pendente\b/i.test(praca)) return null;
-  const alvo = chave(praca.replace(/^ok\s+/i, ''));
-  if (!alvo) return null;
-  const encontradas = regioes.filter(({ nome }) =>
-    chave(nome) === alvo || chave(String(nome ?? '').replace(/\s*-\s*[a-z]{2}\s*$/i, '')) === alvo);
-  return encontradas.length === 1 ? { id: encontradas[0].id, nome: encontradas[0].nome } : null;
+// Same praça the Agenda shows for the event. Address, cidade and the team's regions are never used.
+function regiaoDoEvento(row) {
+  const praca = regiaoDaPraca(row.status_aceite_praca, row.regioes ?? []);
+  return praca && { id: praca.id, nome: praca.nome };
 }
 
 // Signature of the operational state, not a date. Names, address and payments stay out on purpose.
@@ -72,7 +61,7 @@ function evento(row) {
     hora_fim: horaCivil(row.hora_fim),
     cidade: cidadeComprovada(row.cidade),
     status_aceite_praca: row.status_aceite_praca,
-    regiao: regiaoDaPraca(row.status_aceite_praca, row.regioes ?? []),
+    regiao: regiaoDoEvento(row),
     qtd_recreadores: row.qtd_recreadores,
     qtd_escalados: Number(row.qtd_escalados),
     servico: row.servico,
@@ -112,7 +101,7 @@ const EVENTOS = `
          (SELECT JSON_AGG(JSON_BUILD_ARRAY(ee.colaborador_id, NULLIF(BTRIM(ee.funcao), ''),
                                            NULLIF(BTRIM(ee.status_aceite), '')))
           FROM escala_eventos ee WHERE ee.evento_id = e.id) AS equipe,
-         (SELECT JSON_AGG(JSON_BUILD_OBJECT('id', r.id, 'nome', r.nome_regiao)) FROM regions r) AS regioes,
+         (SELECT JSON_AGG(JSON_BUILD_OBJECT('id', r.id, 'nome', r.nome_regiao, 'ativa', r.ativa)) FROM regions r) AS regioes,
          CASE
            WHEN BTRIM(e.data_evento) ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
              THEN SUBSTR(BTRIM(e.data_evento), 7, 4) || '-' ||

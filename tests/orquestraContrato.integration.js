@@ -3,6 +3,7 @@ const { test } = require('node:test');
 const express = require('express');
 const { Pool } = require('pg');
 const { mountOrquestraRouter } = require('../src/routes/orquestraRoutes');
+const agenda = require('./fixtures/agendaPraca2721246');
 const crm = require('./fixtures/crmGestaoContract989ca8e');
 
 const TOKEN = 'fixture-orquestra-contrato';
@@ -25,7 +26,8 @@ async function comApi(executar) {
     await client.query(`
       INSERT INTO regions (id, nome_regiao, sigla_regiao, ativa) VALUES
         ('r-rec', 'Recife - PE', 'REC', true), ('r-car', 'Caruaru - PE', 'PE', true),
-        ('r-jp', 'João Pessoa - PB', 'JAMPA', true), ('r-sp', 'São Paulo - SP', 'SP', false);
+        ('r-jp', 'João Pessoa - PB', 'JAMPA', true), ('r-for', 'Fortaleza - CE', 'FORT', true),
+        ('r-nat', 'Natal - RN', 'RN', true), ('r-sp', 'São Paulo - SP', 'SP', false);
       INSERT INTO colaboradores (id, nome_colaborador, ativo)
         VALUES ('col-1', 'Pessoa Um', true), ('col-2', 'Pessoa Dois', true), ('col-3', 'Pessoa Três', true);
       INSERT INTO colaborador_perfil_equipe (colaborador_id, region_id, cpf, cidade)
@@ -103,40 +105,45 @@ test('cidade só sai quando o campo inteiro é um município conhecido com UF', 
   });
 });
 
-test('regiao vem da praça escolhida, ligada a uma única região oficial', async () => {
+test('regiao é a praça que a Agenda mostra, com ou sem aceite pendente', async () => {
   const recife = { id: 'r-rec', nome: 'Recife - PE' };
   const jampa = { id: 'r-jp', nome: 'João Pessoa - PB' };
+  const fortaleza = { id: 'r-for', nome: 'Fortaleza - CE' };
+  const natal = { id: 'r-nat', nome: 'Natal - RN' };
+  const caruaru = { id: 'r-car', nome: 'Caruaru - PE' };
   const casos = [
-    ['Recife PE', recife],
-    ['OK Recife', recife],
-    ['ok  joao pessoa pb', jampa],
-    ['São Paulo SP', { id: 'r-sp', nome: 'São Paulo - SP' }], // desativada: continua sendo a região daquele evento
-    ['Pendente Recife', null], // valor automático de todo evento novo: ninguém confirmou a praça
-    ['Pendente João Pessoa PB', null],
-    ['Praça Extinta', null],
-    ['REC', null],
-    ['', null],
-    [null, null],
+    // "Pendente" e "OK" falam do aceite; a praça é a mesma.
+    ['Pendente Recife', recife], ['OK Recife', recife], ['Recife PE', recife],
+    ['Pendente João Pessoa', jampa], ['ok  joao pessoa pb', jampa], ['João Pessoa PB', jampa],
+    ['Pendente Fortaleza', fortaleza], ['Fortaleza CE', fortaleza],
+    ['Pendente Natal', natal], ['Natal RN', natal],
+    ['Pendente Caruaru', caruaru], ['Caruaru PE', caruaru],
+    ['São Paulo SP', null], // praça desativada: a Agenda também não a reconhece
+    ['Praça Extinta', null], ['Pendente', null], ['REC', null], ['', null], [null, null],
   ];
   await comApi(async ({ sql, get }) => {
     for (const [i, [praca]] of casos.entries()) await criarEvento(sql, 'evt-' + i, { praca });
+    const ativas = agenda.regioesAtivasAgenda((await sql('SELECT * FROM regions')).rows);
     for (const [i, [praca, esperado]] of casos.entries()) {
       const { dados } = await get('/eventos/evt-' + i);
       assert.deepEqual(dados.regiao, esperado, JSON.stringify(praca));
       assert.equal(dados.status_aceite_praca, praca?.trim() || null); // campo original preservado
+      // Mesma classificação da tela: o nome exibido só é o de uma praça oficial quando a API informa essa praça.
+      const naTela = agenda.eventoPracaNormalizada(praca, ativas);
+      const oficial = ativas.find((regiao) => agenda.nomePracaAgenda(regiao) === naTela);
+      assert.equal(dados.regiao?.id ?? null, oficial?.id ?? null, 'diverge da Agenda: ' + praca);
     }
 
-    // Equipe toda de João Pessoa não define a região de um evento sem praça confirmada.
-    await sql("INSERT INTO escala_eventos (id, evento_id, colaborador_id) VALUES ('esc-1', 'evt-4', 'col-1'), ('esc-2', 'evt-4', 'col-2')");
-    assert.equal((await get('/eventos/evt-4')).dados.regiao, null);
-
-    // Praça e cidade são informações diferentes.
-    await criarEvento(sql, 'evt-difere', { cidade: 'Caruaru - PE', praca: 'Recife PE' });
+    // Endereço, cidade e região da equipe não interferem na praça.
+    await sql("INSERT INTO escala_eventos (id, evento_id, colaborador_id) VALUES ('esc-1', 'evt-0', 'col-1'), ('esc-2', 'evt-0', 'col-2'), ('esc-3', 'evt-13', 'col-1')");
+    assert.deepEqual((await get('/eventos/evt-0')).dados.regiao, recife);
+    assert.equal((await get('/eventos/evt-13')).dados.regiao, null);
+    await criarEvento(sql, 'evt-difere', { cidade: 'Caruaru - PE', praca: 'Pendente Recife' });
     const difere = (await get('/eventos/evt-difere')).dados;
     assert.equal(difere.cidade, 'Caruaru - PE');
     assert.deepEqual(difere.regiao, recife);
 
-    // Duas regiões oficiais para a mesma praça: não há como escolher.
+    // Duas regiões ativas para a mesma praça: não há como escolher.
     await sql("INSERT INTO regions (id, nome_regiao) VALUES ('r-rec-2', 'Recife')");
     assert.equal((await get('/eventos/evt-1')).dados.regiao, null);
   });
