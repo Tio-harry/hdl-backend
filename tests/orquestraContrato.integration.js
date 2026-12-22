@@ -4,11 +4,12 @@ const express = require('express');
 const { Pool } = require('pg');
 const { mountOrquestraRouter } = require('../src/routes/orquestraRoutes');
 const agenda = require('./fixtures/agendaPraca2721246');
-const crm = require('./fixtures/crmGestaoContract989ca8e');
+const crm = require('./fixtures/crmGestaoContract69a24e6');
 
 const TOKEN = 'fixture-orquestra-contrato';
 const CAMPOS_EVENTO = ['id', 'identificador', 'data', 'hora_inicio', 'hora_fim', 'cidade', 'status_aceite_praca',
-  'regiao', 'regiao_provisoria', 'qtd_recreadores', 'qtd_escalados', 'servico', 'revisao'];
+  'regiao', 'regiao_provisoria', 'qtd_recreadores', 'qtd_escalados', 'servico',
+  'codigos_operacionais', 'inconsistencias', 'revisao'];
 
 /** API real sobre tabelas temporárias do banco descartável; tudo é desfeito no fim. */
 async function comApi(executar) {
@@ -20,7 +21,7 @@ async function comApi(executar) {
   let server;
   try {
     await client.query('BEGIN');
-    for (const table of ['regions', 'colaboradores', 'colaborador_perfil_equipe', 'eventos', 'servicos', 'escala_eventos']) {
+    for (const table of ['regions', 'colaboradores', 'colaborador_perfil_equipe', 'eventos', 'servicos', 'servico_eventos', 'escala_eventos']) {
       await client.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS) ON COMMIT DROP`);
     }
     await client.query(`
@@ -51,7 +52,8 @@ async function comApi(executar) {
         });
         const raw = await response.text();
         assert.equal(response.status, 200, raw);
-        return { raw, dados: JSON.parse(raw).dados };
+        const corpo = JSON.parse(raw);
+        return { raw, corpo, dados: corpo.dados, qualidade: corpo.qualidade };
       },
     });
   } finally {
@@ -62,12 +64,12 @@ async function comApi(executar) {
   }
 }
 
-async function criarEvento(sql, id, { cidade = null, praca = null } = {}) {
+async function criarEvento(sql, id, { cidade = null, praca = null, data = '10/05/2026', inicio = '14:00', fim = '18:00', servico = 's-1' } = {}) {
   await sql(`
     INSERT INTO eventos (id, contratante_nome, endereco_evento, cidade, data_evento, hora_inicio, hora_fim,
                          status_aceite_praca, qtd_recreadores, servico_principal_id, valor_total, observacoes)
-    VALUES ($1, 'Cliente Sigiloso', $2, $2, '10/05/2026', '14:00', '18:00', $3, 2, 's-1', 1500, 'Observação sigilosa')
-  `, [id, cidade, praca]);
+    VALUES ($1, 'Cliente Sigiloso', $2, $2, $4, $5, $6, $3, 2, $7, 1500, 'Observação sigilosa')
+  `, [id, cidade, praca, data, inicio, fim, servico]);
 }
 
 test('cidade só sai quando o campo inteiro é um município conhecido com UF', async () => {
@@ -253,7 +255,7 @@ test('revisao muda a cada alteração operacional e só nelas', async () => {
   });
 });
 
-test('contrato ampliado continua legível pelo CRM 989ca8e e sem dados pessoais', async () => {
+test('contrato ampliado continua legível pelo CRM 69a24e6 e sem dados pessoais', async () => {
   await comApi(async ({ sql, get }) => {
     await criarEvento(sql, 'evt-1', { cidade: 'Rua Fictícia das Flores, 123, Recife - PE', praca: 'Recife PE' });
     await criarEvento(sql, 'evt-2', { cidade: 'Recife - PE', praca: 'Pendente Recife' });
@@ -266,19 +268,200 @@ test('contrato ampliado continua legível pelo CRM 989ca8e e sem dados pessoais'
     for (const item of lista.dados) assert.deepEqual(Object.keys(item).sort(), [...CAMPOS_EVENTO].sort());
     assert.deepEqual(Object.keys(equipe.dados[0]).sort(), ['funcao', 'nome', 'recreador_id', 'regiao', 'status_aceite']);
 
-    // O leitor publicado aceita a resposta, preserva os campos conhecidos e ignora `regiao`, `regiao_provisoria` e `revisao` do evento.
-    assert.deepEqual(crm.list(crm.evento)(lista.dados), [
+    // O leitor publicado aceita a resposta, preserva os campos conhecidos e ignora os que ainda não conhece.
+    const lida = crm.list(crm.eventoNoPeriodo('2026-05-01', '2026-05-31'))(lista.dados);
+    assert.deepEqual([lida.completeness, lida.received, lida.rejected], ['complete', 2, 0]);
+    const recife = { id: 'r-rec', nome: 'Recife - PE' };
+    assert.deepEqual(lida.items, [
       { id: 'evt-1', identificador: null, data: '2026-05-10', horaInicio: '14:00:00', horaFim: '18:00:00', cidade: null,
-        statusAceitePraca: 'Recife PE', qtdRecreadores: 2, qtdEscalados: 1, servico: 'Serviço Um' },
+        statusAceitePraca: 'Recife PE', regiao: recife, regiaoProvisoria: false, regiaoSituacao: 'registrada',
+        qtdRecreadores: 2, qtdEscalados: 1, servico: 'Serviço Um', revisao: lista.dados[0].revisao },
       { id: 'evt-2', identificador: null, data: '2026-05-10', horaInicio: '14:00:00', horaFim: '18:00:00', cidade: 'Recife - PE',
-        statusAceitePraca: 'Pendente Recife', qtdRecreadores: 2, qtdEscalados: 0, servico: 'Serviço Um' },
+        statusAceitePraca: 'Pendente Recife', regiao: recife, regiaoProvisoria: true, regiaoSituacao: 'provisoria',
+        qtdRecreadores: 2, qtdEscalados: 0, servico: 'Serviço Um', revisao: lista.dados[1].revisao },
     ]);
     assert.deepEqual(crm.evento((await get('/eventos/evt-1')).dados), crm.evento(lista.dados[0]));
-    assert.equal(crm.list(crm.integrante)(equipe.dados)[0].recreadorId, 'col-1');
-    assert.equal(crm.list(crm.recreador)(recreadores.dados).length, 3);
+    assert.equal(crm.wholeList(crm.integrante)(equipe.dados)[0].recreadorId, 'col-1');
+    assert.equal(crm.list(crm.recreador)(recreadores.dados).items.length, 3);
+
+    // Limitação conhecida, motivo para não ativar a integração antes de adequar o CRM: ele não lê `qualidade`.
+    await criarEvento(sql, 'evt-omitido', { data: '10/05, 17/05' });
+    const comOmissao = await get('/eventos?inicio=2026-05-01&fim=2026-05-31');
+    assert.equal(comOmissao.qualidade.completude, 'indeterminada');
+    assert.equal(crm.list(crm.evento)(comOmissao.dados).completeness, 'complete');
 
     for (const { raw } of [lista, equipe, recreadores]) {
       assert.doesNotMatch(raw, /Rua Fict|sigilos|Residencial|CPF|987|1500/i);
     }
+  });
+});
+
+test('qualidade informa em toda consulta os eventos sem data utilizável, sem atribuí-los ao período', async () => {
+  const casos = [
+    // [id, data gravada, motivo]
+    ['multipla', '03/05, 10/05 a 17/05', 'DATA_MULTIPLA'],
+    ['multipla-traco', '03/05-10/05', 'DATA_MULTIPLA'],
+    ['multipla-ano', '03/05/2026 e 04/05/2026', 'DATA_MULTIPLA'],
+    ['ausente', '   ', 'DATA_AUSENTE'],
+    ['sem-ano', '10/05', 'DATA_NAO_RECONHECIDA'],
+    ['texto', 'a combinar', 'DATA_NAO_RECONHECIDA'],
+    ['ano-curto', '10/05/26', 'DATA_NAO_RECONHECIDA'],
+    ['com-hora', '10/05/2026 14:00', 'DATA_NAO_RECONHECIDA'],
+    // Data impossível: o erro pode estar no dia, no mês ou no ano, então nem o mês escrito situa o evento.
+    ['fevereiro-31', '31/02/2026', 'DATA_INVALIDA'],
+    ['fevereiro-29', '29/02/2026', 'DATA_INVALIDA'],
+    ['dia-32', '32/05/2026', 'DATA_INVALIDA'],
+    ['dia-00', '2026-05-00', 'DATA_INVALIDA'],
+    ['dia-31-junho', '31/06/2026', 'DATA_INVALIDA'],
+    ['mes-13', '10/13/2026', 'DATA_INVALIDA'],
+    ['mes-13-outro-ano', '10/13/2025', 'DATA_INVALIDA'],
+    ['ano-zero', '10/05/0000', 'DATA_INVALIDA'],
+  ];
+  const consultas = ['inicio=2026-05-01&fim=2026-05-31', 'inicio=2026-05-10&fim=2026-05-20', 'inicio=2026-06-01&fim=2026-06-30'];
+  await comApi(async ({ sql, get }) => {
+    const ler = async (consulta) => {
+      const resposta = await get('/eventos?' + consulta);
+      const { qualidade, dados } = resposta;
+      assert.deepEqual(Object.keys(resposta.corpo), ['ok', 'dados', 'qualidade']);
+      assert.deepEqual(Object.keys(qualidade), ['completude', 'retornados', 'omitidos_no_periodo', 'omitidos_periodo_indeterminado', 'registros']);
+      // Os contadores sempre fecham com o que a resposta traz.
+      assert.equal(qualidade.retornados, dados.length);
+      assert.equal(qualidade.omitidos_no_periodo, qualidade.registros.filter((item) => item.periodo === 'no_periodo').length);
+      assert.equal(qualidade.omitidos_periodo_indeterminado, qualidade.registros.filter((item) => item.periodo === 'indeterminado').length);
+      assert.equal(qualidade.omitidos_no_periodo + qualidade.omitidos_periodo_indeterminado, qualidade.registros.length);
+      assert.ok(dados.every((item) => item.data !== null && !qualidade.registros.some(({ id }) => id === item.id)));
+      return resposta;
+    };
+    const vazia = { completude: 'completa', retornados: 0, omitidos_no_periodo: 0, omitidos_periodo_indeterminado: 0, registros: [] };
+    assert.deepEqual((await ler(consultas[0])).qualidade, vazia); // vazio legítimo
+
+    // Datas válidas nas bordas: só entra o que está no período, e o que está fora não conta como omissão.
+    for (const [id, data] of [['a-31', '31/03/2026'], ['a-29', '29/02/2028'], ['b-0', '30/04/2026'], ['b-1', '01/05/2026'], ['b-2', ' 2026-05-09 '], ['b-3', '10/05/2026'], ['b-4', '20/05/2026'], ['b-5', '21/05/2026'], ['b-6', '31/05/2026']]) {
+      await criarEvento(sql, id, { data });
+    }
+    assert.deepEqual((await ler(consultas[0])).dados.map(({ id }) => id), ['b-1', 'b-2', 'b-3', 'b-4', 'b-5', 'b-6']);
+    const recorte = await ler(consultas[1]);
+    assert.deepEqual(recorte.dados.map(({ id }) => id), ['b-3', 'b-4']);
+    assert.deepEqual(recorte.qualidade, { ...vazia, retornados: 2 });
+    assert.deepEqual((await ler(consultas[2])).qualidade, vazia);
+
+    // Cada registro sozinho: motivo, posição e estado da consulta.
+    for (const [id, data, motivo] of casos) {
+      await criarEvento(sql, id, { data });
+      for (const consulta of [...consultas, 'inicio=2026-02-01&fim=2026-02-28', 'inicio=2026-07-01&fim=2026-07-31']) {
+        const { qualidade, raw } = await ler(consulta);
+        assert.deepEqual(qualidade.registros, [{ id, campo: 'data', motivo, periodo: 'indeterminado' }], id + ' em ' + consulta);
+        assert.deepEqual([qualidade.completude, qualidade.omitidos_no_periodo, qualidade.omitidos_periodo_indeterminado], ['indeterminada', 0, 1]);
+        if (data.trim()) assert.ok(!raw.includes(JSON.stringify(data).slice(1, -1)), 'texto original exposto: ' + data);
+      }
+      const detalhe = (await get('/eventos/' + id)).corpo;
+      assert.deepEqual(Object.keys(detalhe), ['ok', 'dados']); // completude é da lista; o detalhe só traz a qualidade do evento
+      assert.equal(detalhe.dados.data, null);
+      assert.deepEqual(detalhe.dados.inconsistencias, [{ campo: 'data', motivo }]);
+      await sql('DELETE FROM eventos WHERE id = $1', [id]);
+    }
+
+    // Motivos diferentes na mesma consulta.
+    for (const id of ['multipla', 'sem-ano', 'dia-32']) await criarEvento(sql, id, { data: casos.find(([caso]) => caso === id)[1], praca: id === 'sem-ano' ? 'Natal RN' : 'Recife PE' });
+    const juntos = (await ler(consultas[0])).qualidade;
+    assert.deepEqual([juntos.completude, juntos.retornados, juntos.omitidos_no_periodo, juntos.omitidos_periodo_indeterminado], ['indeterminada', 6, 0, 3]);
+    assert.deepEqual(juntos.registros.map((item) => item.motivo).sort(), ['DATA_INVALIDA', 'DATA_MULTIPLA', 'DATA_NAO_RECONHECIDA']);
+    // O filtro vale igualmente para eventos e omissões.
+    const natal = await ler(consultas[0] + '&status=Natal%20RN');
+    assert.deepEqual(natal.dados, []);
+    assert.deepEqual(natal.qualidade, { ...vazia, completude: 'indeterminada', omitidos_periodo_indeterminado: 1,
+      registros: [{ id: 'sem-ano', campo: 'data', motivo: 'DATA_NAO_RECONHECIDA', periodo: 'indeterminado' }] });
+    assert.deepEqual((await ler(consultas[0] + '&status=Fortaleza%20CE')).qualidade, vazia);
+  });
+});
+
+test('inconsistencias distingue horário ausente de inválido, sem afetar a completude', async () => {
+  const casos = [
+    ['14:00', '18:00', '14:00:00', '18:00:00', []],
+    ['9:05', ' 11:10:30 ', '09:05:00', '11:10:30', []],
+    ['22:00', '01:00', '22:00:00', '01:00:00', []], // termina no dia seguinte: legítimo
+    [null, '  ', null, null, []],
+    ['14:00', '14:00 a 16:00 às 18:00', '14:00:00', null, ['hora_fim']],
+    ['25:00', 'a combinar', null, null, ['hora_inicio', 'hora_fim']],
+    ['14h', '18:60', null, null, ['hora_inicio', 'hora_fim']],
+  ];
+  await comApi(async ({ sql, get }) => {
+    for (const [i, [inicio, fim]] of casos.entries()) await criarEvento(sql, 'evt-' + i, { inicio, fim });
+    const lista = await get('/eventos?inicio=2026-05-10&fim=2026-05-10');
+    assert.equal(lista.qualidade.completude, 'completa'); // completa, mesmo com eventos inconsistentes
+    assert.equal(lista.qualidade.retornados, casos.length);
+    assert.doesNotMatch(lista.raw, /combinar|16:00|14h|18:60/);
+    for (const [i, [, , inicio, fim, campos]] of casos.entries()) {
+      const { dados } = await get('/eventos/evt-' + i);
+      assert.deepEqual([dados.hora_inicio, dados.hora_fim], [inicio, fim]);
+      assert.deepEqual(dados.inconsistencias, campos.map((campo) => ({ campo, motivo: 'HORARIO_INVALIDO' })));
+      assert.deepEqual(lista.dados.find(({ id }) => id === dados.id), dados);
+    }
+  });
+});
+
+test('codigos_operacionais identifica a Noite de Natal pela classificação oficial', async () => {
+  await comApi(async ({ sql, get }) => {
+    await sql(`INSERT INTO servicos (id, nome_servico, codigo_operacional) VALUES
+      ('s-noite', 'Visita Noite de Natal', 'natal_noite_visita'), ('s-noel', 'Papai Noel', 'natal_papai_noel')`);
+    const adicional = (evento, servico) => sql('INSERT INTO servico_eventos (id, evento_id, servico_id) VALUES ($1, $2, $3)', [evento + servico, evento, servico]);
+    const ler = async (id) => (await get('/eventos/' + id)).dados;
+    const divergente = [{ campo: 'codigos_operacionais', motivo: 'DATA_INCOMPATIVEL' }];
+
+    await criarEvento(sql, 'principal', { data: '24/12/2026', servico: 's-noite' });
+    await criarEvento(sql, 'adicional', { data: '24/12/2026' });
+    await adicional('adicional', 's-noite');
+    await criarEvento(sql, 'ambos', { data: '24/12/2026', servico: 's-noite' });
+    for (const servico of ['s-noite', 's-noel', 's-1']) await adicional('ambos', servico);
+    // Data e texto sozinhos não classificam.
+    await criarEvento(sql, 'convencional', { data: '24/12/2026' });
+    await sql("UPDATE eventos SET servico_contratado = 'Visita Noite de Natal com Papai Noel' WHERE id = 'convencional'");
+    await criarEvento(sql, 'papai-noel', { data: '24/12/2026', servico: 's-noel' });
+    await criarEvento(sql, 'outra-data', { data: '23/12/2026', servico: 's-noite' });
+    await criarEvento(sql, 'sem-data', { data: '24/12', servico: 's-noite' });
+
+    for (const [id, codigos, inconsistencias] of [
+      ['principal', ['natal_noite_visita'], []],
+      ['adicional', ['natal_noite_visita'], []],
+      ['ambos', ['natal_noite_visita', 'natal_papai_noel'], []],
+      ['convencional', [], []],
+      ['papai-noel', ['natal_papai_noel'], []],
+      ['outra-data', ['natal_noite_visita'], divergente],
+      ['sem-data', ['natal_noite_visita'], [{ campo: 'data', motivo: 'DATA_NAO_RECONHECIDA' }]],
+    ]) {
+      const dados = await ler(id);
+      assert.deepEqual(dados.codigos_operacionais, codigos, id);
+      assert.deepEqual(dados.inconsistencias, inconsistencias, id);
+    }
+    // Os eventos natalinos continuam na lista, com ou sem rota: a alocação não muda a classificação.
+    const consulta = '/eventos?inicio=2026-12-24&fim=2026-12-24';
+    const semRota = await get(consulta);
+    assert.deepEqual(semRota.dados.map(({ id }) => id), ['adicional', 'ambos', 'convencional', 'papai-noel', 'principal']);
+    await sql('CREATE TEMP TABLE natal_visitas (evento_id text, rota_id text) ON COMMIT DROP');
+    await sql("INSERT INTO natal_visitas VALUES ('principal', 'rota-1'), ('adicional', null)");
+    assert.deepEqual((await get(consulta)).corpo, semRota.corpo);
+  });
+});
+
+test('revisao r1 mantém a composição publicada e não cobre os campos de qualidade', async () => {
+  await comApi(async ({ sql, get }) => {
+    await criarEvento(sql, 'evt-r1', { cidade: 'Recife - PE', praca: 'Recife PE' });
+    await sql("INSERT INTO escala_eventos (id, evento_id, colaborador_id, funcao, status_aceite) VALUES ('esc-1', 'evt-r1', 'col-3', 'Recreador', 'Confirmado')");
+    const ler = async () => (await get('/eventos/evt-r1')).dados;
+    // Valor calculado pelo código publicado em 4570bad: se mudar, toda referência guardada pelos consumidores fica inválida.
+    assert.equal((await ler()).revisao, 'r1-2dd2c3c40b81d46dbb8b7e7af0ed7b54da052f27bddbbcf0cc383be378bc7847');
+
+    // Limitações documentadas: a revisão igual não garante que o evento continue elegível.
+    await sql("UPDATE eventos SET hora_fim = NULL WHERE id = 'evt-r1'");
+    const ausente = await ler();
+    await sql("UPDATE eventos SET hora_fim = 'a combinar' WHERE id = 'evt-r1'");
+    const invalido = await ler();
+    assert.equal(invalido.revisao, ausente.revisao);
+    assert.notDeepEqual(invalido.inconsistencias, ausente.inconsistencias);
+    await sql("INSERT INTO servicos (id, nome_servico, codigo_operacional) VALUES ('s-noite', 'Visita Noite de Natal', 'natal_noite_visita')");
+    await sql("INSERT INTO servico_eventos (id, evento_id, servico_id) VALUES ('se-1', 'evt-r1', 's-noite')");
+    const natalino = await ler();
+    assert.equal(natalino.revisao, ausente.revisao);
+    assert.deepEqual(natalino.codigos_operacionais, ['natal_noite_visita']);
   });
 });

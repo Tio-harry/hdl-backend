@@ -72,7 +72,10 @@ test('rejeita filtros e IDs inválidos antes de consultar', async (t) => {
 
 test('erros internos retornam JSON genérico', async (t) => {
   const request = await servidor(t, { query() { throw new Error('detalhe sintético do PostgreSQL'); } });
-  const res = await request(PREFIX + '/recreadores');
-  assert.equal(res.status, 500);
-  assert.deepEqual(await res.json(), { ok: false, erro: 'ERRO_INTERNO' });
+  // Uma falha nunca vira lista vazia nem traz `qualidade`: não pode ser lida como consulta completa.
+  for (const suffix of ['/recreadores', '/eventos?inicio=2026-05-01&fim=2026-05-31', '/eventos/e-teste', '/eventos/e-teste/equipe']) {
+    const res = await request(PREFIX + suffix);
+    assert.equal(res.status, 500, suffix);
+    assert.deepEqual(await res.json(), { ok: false, erro: 'ERRO_INTERNO' });
+  }
 });

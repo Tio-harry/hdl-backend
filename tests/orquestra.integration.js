@@ -13,7 +13,7 @@ test('contrato HTTP da Orquestra com Agenda, recreadores e escala do PostgreSQL 
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    for (const table of ['regions', 'colaboradores', 'colaborador_perfil_equipe', 'eventos', 'servicos', 'escala_eventos']) {
+    for (const table of ['regions', 'colaboradores', 'colaborador_perfil_equipe', 'eventos', 'servicos', 'servico_eventos', 'escala_eventos']) {
       await client.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING DEFAULTS) ON COMMIT DROP`);
     }
     await client.query(`
@@ -72,11 +72,13 @@ test('contrato HTTP da Orquestra com Agenda, recreadores e escala do PostgreSQL 
         id: 'evt-001', identificador: 'EX-01', data: '2026-04-30', hora_inicio: '09:05:00',
         hora_fim: '11:10:30', cidade: null, status_aceite_praca: 'OK Praça Teste',
         regiao: null, regiao_provisoria: false, qtd_recreadores: 2, qtd_escalados: 2, servico: 'Serviço Fictício',
+        codigos_operacionais: [], inconsistencias: [],
       };
       const outro = {
         id: 'evt-002', identificador: null, data: '2026-05-01', hora_inicio: '23:30:00',
         hora_fim: null, cidade: null, status_aceite_praca: 'Pendente Praça Teste',
         regiao: null, regiao_provisoria: false, qtd_recreadores: null, qtd_escalados: 0, servico: null,
+        codigos_operacionais: [], inconsistencias: [],
       };
       // Semântica da revisão: tests/orquestraContrato.integration.js.
       for (const item of [evento, outro]) item.revisao = (await get('/eventos/' + item.id)).revisao;

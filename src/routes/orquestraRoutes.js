@@ -66,7 +66,8 @@ function mountOrquestraRouter(app, pool, token = process.env.HDL_ORQUESTRA_API_T
         (status !== undefined && (typeof status !== 'string' || !status.trim() || status.includes('\0')))) {
       return erro(res, 400, 'FILTRO_INVALIDO');
     }
-    return dados(res, await listEventos(pool, inicio, fim, status ?? null));
+    const { eventos, qualidade } = await listEventos(pool, inicio, fim, status ?? null);
+    return res.json({ ok: true, dados: eventos, qualidade });
   });
 
   router.get('/eventos/:id', async (req, res) => {
