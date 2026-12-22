@@ -1,3 +1,5 @@
+const { createHash } = require('node:crypto');
+
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function civilDate(value) {
@@ -21,19 +23,61 @@ function recreador(row) {
   return { id: row.id, nome: row.nome, regiao: regiao(row), ativo: row.ativo };
 }
 
+// Same normalization the Agenda uses to compare praças (index.js, normalizePracaDiagnostico).
+function chave(value) {
+  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Municipalities already recognized by the Gestão (PRACA_STATUS_LABEL_BY_NOME in index.js).
+const CIDADES = new Map([
+  'Recife - PE', 'Caruaru - PE', 'João Pessoa - PB', 'Fortaleza - CE', 'Natal - RN', 'São Paulo - SP',
+].map((nome) => [chave(nome), nome]));
+
+// eventos.cidade receives the contract's full address. Only a field that is, as a whole, a known
+// municipality with its UF is returned; a city is never extracted from inside a longer text.
+function cidadeComprovada(value) {
+  return CIDADES.get(chave(value)) ?? null;
+}
+
+// The praça is stored as text. "Pendente ..." is not a confirmed praça: "Pendente Recife" is the
+// column default of every new event. Otherwise it must match exactly one official region.
+function regiaoDaPraca(statusAceitePraca, regioes) {
+  const praca = String(statusAceitePraca ?? '').trim();
+  if (/^pendente\b/i.test(praca)) return null;
+  const alvo = chave(praca.replace(/^ok\s+/i, ''));
+  if (!alvo) return null;
+  const encontradas = regioes.filter(({ nome }) =>
+    chave(nome) === alvo || chave(String(nome ?? '').replace(/\s*-\s*[a-z]{2}\s*$/i, '')) === alvo);
+  return encontradas.length === 1 ? { id: encontradas[0].id, nome: encontradas[0].nome } : null;
+}
+
+// Signature of the operational state, not a date. Names, address and payments stay out on purpose.
+// Changing this list or its order changes every revision: bump the "r1" prefix when doing so.
+function revisao(item, servicoId, equipe) {
+  const estado = [
+    item.id, item.data, item.hora_inicio, item.hora_fim, item.cidade, item.status_aceite_praca,
+    item.regiao?.id ?? null, item.qtd_recreadores, servicoId,
+    equipe.map((integrante) => JSON.stringify(integrante)).sort(),
+  ];
+  return 'r1-' + createHash('sha256').update(JSON.stringify(estado)).digest('hex');
+}
+
 function evento(row) {
-  return {
+  const item = {
     id: row.id,
     identificador: row.identificador,
     data: civilDate(row.data_civil),
     hora_inicio: horaCivil(row.hora_inicio),
     hora_fim: horaCivil(row.hora_fim),
-    cidade: row.cidade,
+    cidade: cidadeComprovada(row.cidade),
     status_aceite_praca: row.status_aceite_praca,
+    regiao: regiaoDaPraca(row.status_aceite_praca, row.regioes ?? []),
     qtd_recreadores: row.qtd_recreadores,
     qtd_escalados: Number(row.qtd_escalados),
     servico: row.servico,
   };
+  return { ...item, revisao: revisao(item, row.servico_id ?? null, row.equipe ?? []) };
 }
 
 const RECREADORES = `
@@ -61,10 +105,14 @@ async function getRecreador(pool, id) {
 // cast so malformed legacy rows cannot break a range query.
 const EVENTOS = `
   SELECT e.id, NULLIF(BTRIM(e.identificador_interno), '') AS identificador,
-         e.hora_inicio, e.hora_fim, NULLIF(BTRIM(e.cidade), '') AS cidade,
+         e.hora_inicio, e.hora_fim, e.cidade,
          NULLIF(BTRIM(e.status_aceite_praca), '') AS status_aceite_praca,
-         e.qtd_recreadores, s.nome_servico AS servico,
+         e.qtd_recreadores, s.id AS servico_id, s.nome_servico AS servico,
          (SELECT COUNT(*) FROM escala_eventos ee WHERE ee.evento_id = e.id) AS qtd_escalados,
+         (SELECT JSON_AGG(JSON_BUILD_ARRAY(ee.colaborador_id, NULLIF(BTRIM(ee.funcao), ''),
+                                           NULLIF(BTRIM(ee.status_aceite), '')))
+          FROM escala_eventos ee WHERE ee.evento_id = e.id) AS equipe,
+         (SELECT JSON_AGG(JSON_BUILD_OBJECT('id', r.id, 'nome', r.nome_regiao)) FROM regions r) AS regioes,
          CASE
            WHEN BTRIM(e.data_evento) ~ '^[0-9]{2}/[0-9]{2}/[0-9]{4}$'
              THEN SUBSTR(BTRIM(e.data_evento), 7, 4) || '-' ||

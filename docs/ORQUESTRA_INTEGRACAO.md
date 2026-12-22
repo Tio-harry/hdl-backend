@@ -4,9 +4,9 @@ A Gestão Operacional é a fonte oficial de eventos, Agenda, recreadores, regiõ
 
 ## Conexão
 
-- URL base esperada: `https://<host-da-gestao>/api/integracao/v1`. O backend registra o mesmo prefixo internamente. Ao habilitar a integração, confirme que o proxy encaminha esse prefixo completo ao backend, inclusive se outras rotas hoje usarem um proxy que remove `/api`.
-- Envie `Authorization: Bearer <TOKEN_CONFIGURADO>` pelo backend consumidor, via HTTPS. O serviço lê `HDL_ORQUESTRA_API_TOKEN` na inicialização. Ausência, valor vazio ou formato inválido mantém a integração fechada. Use um token opaco de alta entropia em formato Base64URL, gerado e mantido pelo operador em armazenamento protegido. Configure-o no ambiente privado do serviço `hdl-backend.service` e do futuro backend consumidor. Remova o cabeçalho de logs do proxy e do consumidor. Reinicie o backend apenas na janela de publicação aprovada.
-- Depois da publicação autorizada, confira que `GET /status` responde `401` sem credencial e `200` com a credencial, pelo endereço HTTPS do consumidor. A resposta confirma autenticação e versão. Use uma leitura autorizada de Agenda para verificar a conexão com o banco.
+- URL base: o backend atende em `/api/integracao/v1`, na porta local do serviço. Um consumidor no mesmo servidor, como o CRM, deve usar o endereço interno `http://127.0.0.1:3001/api/integracao/v1`, sem passar pelo proxy. Um consumidor em outra máquina exigiria HTTPS e uma decisão própria de exposição.
+- Envie `Authorization: Bearer <TOKEN_CONFIGURADO>` pelo backend consumidor, pelo endereço interno ou via HTTPS. O serviço lê `HDL_ORQUESTRA_API_TOKEN` na inicialização. Ausência, valor vazio ou formato inválido mantém a integração fechada. Use um token opaco de alta entropia em formato Base64URL, gerado e mantido pelo operador em armazenamento protegido. Configure-o no ambiente privado do serviço `hdl-backend.service` e do futuro backend consumidor. Remova o cabeçalho de logs do proxy e do consumidor. Reinicie o backend apenas na janela de publicação aprovada.
+- Depois da publicação autorizada, confira que `GET /status` responde `401` sem credencial e `200` com a credencial, pelo endereço que o consumidor usa. A resposta confirma autenticação e versão. Use uma leitura autorizada de Agenda para verificar a conexão com o banco.
 - O namespace aceita `GET` e `HEAD` autenticados. Respostas usam `Cache-Control: no-store`. A versão é definida no caminho e mudanças incompatíveis devem usar um novo prefixo.
 
 ## Endpoints e filtros
@@ -40,11 +40,13 @@ Objetos sintéticos de exemplo, já com os nomes de campos do contrato:
     "data": "2026-05-01",
     "hora_inicio": "14:00:00",
     "hora_fim": null,
-    "cidade": "Cidade Teste",
-    "status_aceite_praca": "Pendente Praça Teste",
+    "cidade": null,
+    "status_aceite_praca": "Recife PE",
+    "regiao": { "id": "reg-recife", "nome": "Recife - PE" },
     "qtd_recreadores": 3,
     "qtd_escalados": 1,
-    "servico": "Serviço Teste"
+    "servico": "Serviço Teste",
+    "revisao": "r1-0000000000000000000000000000000000000000000000000000000000000000"
   },
   "integrante": {
     "recreador_id": "col-teste-01",
@@ -56,7 +58,54 @@ Objetos sintéticos de exemplo, já com os nomes de campos do contrato:
 }
 ```
 
-Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_id` corresponde a `recreador.id` e vem de `escala_eventos.colaborador_id`. Use `identificador` para exibição. A região vem de `colaborador_perfil_equipe.region_id` e pode ser `null`. `ativo` usa o cadastro do colaborador e pode ser `null` em registros legados. `qtd_escalados` conta as linhas atuais da escala, inclusive pendências e recusas, seguindo a contagem da Agenda. `servico` vem do catálogo do serviço principal quando vinculado. A praça e o estado do aceite vêm juntos em `status_aceite_praca`, conforme o dado operacional existente.
+Guarde `evento.id` e `recreador.id` como strings opacas. `integrante.recreador_id` corresponde a `recreador.id` e vem de `escala_eventos.colaborador_id`. Use `identificador` para exibição. A região do recreador vem de `colaborador_perfil_equipe.region_id` e pode ser `null`. `ativo` usa o cadastro do colaborador e pode ser `null` em registros legados. `qtd_escalados` conta as linhas atuais da escala, inclusive pendências e recusas, seguindo a contagem da Agenda. `servico` vem do catálogo do serviço principal quando vinculado. A praça e o estado do aceite vêm juntos em `status_aceite_praca`, conforme o dado operacional existente.
+
+### Cidade do evento
+
+`cidade` é um município comprovado, no formato `Nome - UF`, ou `null`.
+
+- Origem: `eventos.cidade`. O Gerador de Contratos grava ali o texto completo do local do contrato, igual a `endereco_evento`, e uma edição do contrato grava de novo. A tela da Agenda permite texto livre ("Cidade / Bairro"). Não existe hoje um campo próprio de município.
+- Regra: só há valor quando o campo inteiro, sem considerar acentos, maiúsculas e separadores, é um dos municípios que a Gestão reconhece (Recife, Caruaru, João Pessoa, Fortaleza, Natal e São Paulo) acompanhado da UF. A cidade nunca é extraída de dentro de um endereço, e o texto original não é devolvido.
+- Limitação: com os registros atuais, o esperado é `null` em todos os eventos. `null` significa "não informado de forma confiável". Para preencher, a Gestão precisa de um campo próprio de município.
+
+### Região do evento
+
+`regiao` é `{ "id", "nome" }` da região oficial (`regions`) correspondente à praça do evento, ou `null`.
+
+- Origem: `status_aceite_praca`, comparado com o nome das regiões pela mesma normalização da Agenda, com ou sem UF e com ou sem o prefixo `OK`. O evento não guarda o ID da região.
+- É `null` quando a praça está vazia, não corresponde a nenhuma região, corresponde a mais de uma, ou começa com `Pendente`. `Pendente Recife` é o valor automático de todo evento novo e não comprova que alguém escolheu Recife.
+- A região dos recreadores escalados nunca é usada. Praça é a região que atende o evento e pode ser diferente da cidade onde ele acontece.
+- Uma região desativada continua sendo informada. Renomear uma região pode desfazer a correspondência e levar a `null`.
+- `status_aceite_praca` continua com o texto original e o mesmo filtro `status`.
+
+### Revisão do evento
+
+`revisao` é uma assinatura do estado operacional: `r1-` seguido de 64 caracteres hexadecimais. Trate como texto opaco e compare apenas por igualdade, para o mesmo evento. Ela é calculada a cada consulta e aparece igual na lista e no detalhe.
+
+| Conceito | Onde está |
+| --- | --- |
+| Data da última alteração | Não existe na Gestão e não é informada. `eventos` só tem a data de criação, `escala_eventos.updated_at` muda com pagamentos e a exclusão de uma escala não deixa registro. |
+| Revisão do estado | `revisao`. Diz se o estado mudou entre duas consultas. Não diz quando, o quê nem quem. |
+| Horário da consulta | Definido pelo consumidor. Não representa alteração. |
+
+Muda com: data, horários, `cidade`, `status_aceite_praca`, `regiao`, quantidade contratada, serviço principal, inclusão, remoção ou substituição de integrante, função e aceite de cada integrante.
+
+Não muda com: pagamentos, valores, observações, contratante, endereço, `identificador`, e nomes de recreadores, regiões ou serviços corrigidos no cadastro.
+
+Limitações:
+
+- Uma mudança desfeita entre duas consultas não é percebida, pois o estado volta a ser o mesmo.
+- Mudança de local não é percebida, porque o endereço fica fora do contrato.
+- Trocas entre valores que a API devolve como `null` (data ou horário fora do formato) não são percebidas.
+- Um evento excluído some da lista e passa a responder `404`. A Gestão não tem estado "cancelado".
+- Evento e equipe são consultas separadas. Para uma leitura coerente, consulte o evento, depois a equipe e o evento de novo, e repita se a `revisao` mudou.
+- O prefixo muda quando a composição da assinatura mudar. Nesse caso, refaça a referência em vez de tratar como alteração do evento.
+
+A `revisao` usa apenas IDs e campos operacionais já presentes nesta API. Nenhum dado pessoal entra no cálculo.
+
+### Compatibilidade
+
+`regiao` e `revisao` do evento são acréscimos à v1. O leitor do CRM publicado em `989ca8e` ignora campos novos e continua aceitando a resposta, o que é conferido por `tests/orquestraContrato.integration.js`. Para usar os campos, o CRM precisa incluí-los no próprio leitor.
 
 A v1 limita o detalhe do evento aos mesmos campos do resumo. Cadastro do contratante, endereço, observações livres, documentos, contatos, dados bancários e valores ficam fora do contrato.
 
